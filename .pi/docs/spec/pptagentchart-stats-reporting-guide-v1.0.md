@@ -19,7 +19,7 @@
 | 应用 | `app_version` | string | 是 | 应用版本号；首选从项目的.pi\agent.json取，次选进程内全局变量LINKAI_APP_VERSION取 |
 | 应用 | `app_name` | string | 否 | 展示用名称；首选从项目的.pi\agent.json取，次选进程内全局变量LINKAI_APP_NAME取 |
 | 应用 | `app_type` | string | 是 | 枚举，固定为 `agent` |
-| 用户 | `user_id` | string | 是 | 终端用户 ID，进程内全局变量LINKAI_USER_NAME取 |
+| 用户 | `user_id` | string | 是 | 终端用户 ID，进程内全局变量LINKAI_USERNAME取 |
 | 结果 | `status` | string | 是 | 枚举 `success`/`failure`/`timeout`/`cancelled` |
 | 结果 | `error` | string | 否 | 简短错误摘要，≤500 字符；不放堆栈或个人信息 |
 | LLM | `llm.llm_name` | string | 是 | 模型标识，按统一清单填写，如 `openai/gpt-4o` |

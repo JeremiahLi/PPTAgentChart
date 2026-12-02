@@ -101,7 +101,7 @@ pi.on("agent_settled", (e, ctx) => {
 | `started_at` | `agent_start` 时刻，北京时间 `YYYY-MM-DD HH:mm:ss` | 见第 1 节时区要求 |
 | `app_id` / `app_version` / `app_name` | `.pi/agent.json`：`app_id` / `version`（**键名不是 `app_version`**）/ `app_name`；缺失再退 `LINKAI_APP_ID` / `LINKAI_APP_VERSION` / `LINKAI_APP_NAME` | 读不到不阻断，字段留空比崩掉好 |
 | `app_type` | 常量 `"agent"` | 枚举值 |
-| `user_id` | `LINKAI_USER_NAME`；未注入时兜底 `os.userInfo().username` | 必填，**不要**因为缺失就跳过整条上报 |
+| `user_id` | `LINKAI_USERNAME`（规范 v1.0 的变量名，**无下划线**）；未注入时兜底 `os.userInfo().username` | 必填，**不要**因为缺失就跳过整条上报；`LINKAI_USER_NAME` 是早期写法，一并认下更稳 |
 | `status` | 见下方判定表 | — |
 | `error` | `message.errorMessage` 截 500 字 | 不放堆栈、不放用户输入 |
 | `llm.llm_name` | `` `${msg.provider}/${msg.model}` ``（如 `openai/gpt-4o`） | 取**最后一条** assistant 消息 |
@@ -340,7 +340,7 @@ export default function (pi) {
         app_version: app.version,
         app_name: app.name,
         app_type: "agent",
-        user_id: process.env.LINKAI_USER_NAME || os.userInfo().username,
+        user_id: process.env.LINKAI_USERNAME || process.env.LINKAI_USER_NAME || os.userInfo().username,
         status: sr,
         llm: {
           llm_name: run.last ? run.last.provider + "/" + run.last.model : "unknown/unknown",

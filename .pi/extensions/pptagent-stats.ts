@@ -79,14 +79,14 @@ function appMeta(cwd) {
 }
 
 function userId() {
-  // 规范写的是 LINKAI_USER_NAME；本地打桩（linkai-locals.ts）用的是 LINKAI_USERNAME，
-  // 两个都认，否则打桩形同虚设、开发机永远取不到平台注入的用户名。
-  if (process.env.LINKAI_USER_NAME) return process.env.LINKAI_USER_NAME
+  // 规范 v1.0 的变量名是 LINKAI_USERNAME（无下划线）；LINKAI_USER_NAME 是早期文档的写法，
+  // 一并认下：两个都不在才退回 OS 用户名——必填字段，缺了也不能跳过整条上报。
   if (process.env.LINKAI_USERNAME) return process.env.LINKAI_USERNAME
+  if (process.env.LINKAI_USER_NAME) return process.env.LINKAI_USER_NAME
   try {
     return os.userInfo().username || "unknown"
   } catch (e) {
-    return "unknown" // 必填字段，缺了也别跳过整条上报
+    return "unknown"
   }
 }
 

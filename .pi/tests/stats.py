@@ -98,7 +98,9 @@ def check_extension_source() -> None:
 
     _check("文件名前缀符合规范", 'LOG_PREFIX = "agent-ops-"' in ts)
     _check("落盘目录读平台变量", "LINKAI_STATS_PATH" in ts)
-    _check("user_id 读平台变量", "LINKAI_USER_NAME" in ts)
+    # 规范 v1.0 的变量名是 LINKAI_USERNAME（无下划线）；早期文档写过 LINKAI_USER_NAME。
+    # 两个都要认，否则平台换写法后 user_id 会静默退回 OS 用户名。
+    _check("user_id 读平台变量", "LINKAI_USERNAME" in ts and "LINKAI_USER_NAME" in ts)
     _check("schema_version 是字符串常量", 'SCHEMA_VERSION = "1.0"' in ts)
 
     # 坑位守卫：pi 的 usage.input 已经减掉 cacheRead，再扣一次就会把输入报少。
