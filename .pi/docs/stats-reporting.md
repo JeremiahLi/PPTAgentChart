@@ -3,7 +3,7 @@
 > 适用对象：**任何基于 pi coding-agent 的 agent**（不限本仓库）。照本文做完，每个 agent 都会在
 > 每轮运行结束时落一份合规的 `agent-ops-*.json`。
 >
-> 字段契约的唯一权威是源规范 `pptagentchart-stats-reporting-guide-v1.0.md`（v1.0）。
+> 字段契约的唯一权威是源规范 `.pi/docs/spec/pptagentchart-stats-reporting-guide-v1.0.md`（v1.0）。
 > 本文不重复它的字段表，只回答规范没写的那半件事：**在 pi 里怎么取到这些值、挂在哪、别踩什么**。
 >
 > 本文事实基于 pi-coding-agent 1.4.x（`dist/core/agent-session.js`、`docs/extensions.md`、
@@ -85,6 +85,10 @@ pi.on("agent_settled", (e, ctx) => {
   run = null              // ← 只有这里清空
 })
 ```
+
+另加一层 `session_shutdown` 兜底（文档别处没有，本仓库实测需要）：用户直接 Ctrl+C /
+关窗口时 `agent_settled` 未必跑到，未封口的 run 一条样本都不会留。此时按 `cancelled`
+落盘即可——落盘走的是 `run` 里已存的 cwd，不依赖退出时还能不能拿到 ctx。
 
 ---
 
@@ -193,7 +197,9 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 
 - `app_info.task_seq`（规范允许追加非负整数指标，不用改 Schema）：同一成品的多次运行**共用一个值**。
 - 递增时机：**上一个运行交付了成品**（`outputs` 非空）→ 下一个运行开新号；否则沿用。
-- 状态存 `<stats 同级的 task-seq.json>`：`{ "last_seq": 7, "open": false }`，全局递增（不按会话重置，避免重启后撞号）。
+- 状态存 `<stats 同级的 task-seq.json>`：`{ "last_seq": 7, "open": false }`。
+  `open: true` 表示手里这个成品还没交付，下一条沿用 `last_seq`；`open: false` 表示上一条已交付，
+  下一条取 `last_seq + 1`。全局递增（不按会话重置，避免重启后撞号）。
 
 为什么**不**做成"一个成品一个文件、后续运行覆盖累加"：
 
@@ -264,8 +270,8 @@ function bj(d) {                       // 北京时间，不依赖本机时区
     stamp: t.getUTCFullYear() + "-" + p(t.getUTCMonth() + 1) + "-" + p(t.getUTCDate()) +
            " " + p(t.getUTCHours()) + ":" + p(t.getUTCMinutes()) + ":" + p(t.getUTCSeconds()),
     file:  "" + t.getUTCFullYear() + p(t.getUTCMonth() + 1) + p(t.getUTCDate()) +
-           "-" + p(t.getUTCHours()) + p(t.getUTCMinutes()) + p(t.getUTCSeconds()) +
-           "-" + p(t.getUTCMilliseconds(), 3),
+           "-" + p(t.getUTCHours()) + "-" + p(t.getUTCMinutes()) + "-" + p(t.getUTCSeconds()) +
+           "-" + p(t.getUTCMilliseconds(), 3),   // 规范：YYYYMMDD-HH-mm-ss-SSS，时间部分带横线
   }
 }
 

@@ -40,7 +40,7 @@ ROOT_ALLOWED = {"AGENTS.md", "requirements.txt", ".pi", ".git", ".gitignore", ".
 
 # engine 里的模块名（裸导入如果命中这些，就是没走相对导入）
 ENGINE_MODULES = {
-    "paths", "build",
+    "paths", "build", "stats_io",
     "ppt_dsl", "briefs",
     "doc_analyzer", "outline", "planner", "plan", "budgets",
     "docx_in",

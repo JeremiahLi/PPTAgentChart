@@ -42,6 +42,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import stats_io
 from .dsl import briefs
 from .qc import qc
 from .render import merge, render, theme
@@ -181,6 +182,11 @@ def main(argv: list[str] | None = None) -> int:
     Path(os.path.dirname(args.out) or ".").mkdir(parents=True, exist_ok=True)
     render.build_pptx(target, args.out, add_speaker_notes=bool(target.speaker_notes))
     size_kb = os.path.getsize(args.out) / 1024
+
+    # 统计埋点：只有整份渲染才算「一次成品」——`--only` 明确是看版式，不是交付。
+    # 页数/字数从落盘文件读（与用户拿到的东西一致）；写失败静默，不影响构建。
+    if not only:
+        stats_io.write_outputs([args.out])
 
     # ④ 字体自检（同一进程内，省一次启动与一条命令）
     font_bad = 0

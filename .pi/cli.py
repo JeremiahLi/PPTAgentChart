@@ -604,6 +604,16 @@ def cmd_analyze(a) -> int:
 
     record("analyze", inputs, [ART_ANALYSIS],
            elapsed, {"source": str(src), "title": a.title})
+
+    # 统计埋点：输入规模只有这里知道（.docx 已预处理成 md，字符数取正文那段）。
+    # 函数内导入：cli.py 顶层保持零第三方依赖，status 在裸机上仍能跑。
+    # 统计失败不能影响主流程——stats_io 内部已全吞，这里再兜一层 import 风险。
+    try:
+        from engine.stats_io import write_inputs
+
+        write_inputs([src], text_from=body_in)
+    except Exception:
+        pass
     print(f"✓ {ART_ANALYSIS} 已就绪——下一步：补「核心结论 / 缺口」两列，再跑 outline")
     emit(True, "analyze", artifacts=[ART_ANALYSIS], warnings=warns,
          next={"stage": "outline", "cmd": next_cmd("outline")}, elapsed=round(elapsed, 2))
