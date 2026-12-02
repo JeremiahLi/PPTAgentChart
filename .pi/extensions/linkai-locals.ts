@@ -11,7 +11,7 @@ var DEFAULTS = {
   LINKAI_CAPTURE_ROOT_PATH: SANDBOX,
   LINKAI_STATS_PATH:        path.join(SANDBOX, "stats"),
   LINKAI_CAPTURE_PATH:      path.join(SANDBOX, "capture"),
-  LINKAI_USERNAME:          "lijian",
+  LINKAI_USER_NAME:         "lijian",
 }
 
 export default function linkaiLocal(_pi) {

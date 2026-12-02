@@ -79,9 +79,9 @@ function appMeta(cwd) {
 }
 
 function userId() {
-  // 规范 v1.0 的变量名就是这个（无下划线），别再造变体；缺了退回 OS 用户名——
+  // 平台注入的用户名变量（唯一写法，不许再造变体）；缺了退回 OS 用户名——
   // 必填字段，取不到也不能跳过整条上报。
-  if (process.env.LINKAI_USERNAME) return process.env.LINKAI_USERNAME
+  if (process.env.LINKAI_USER_NAME) return process.env.LINKAI_USER_NAME
   try {
     return os.userInfo().username || "unknown"
   } catch (e) {

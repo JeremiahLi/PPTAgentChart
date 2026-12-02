@@ -98,10 +98,10 @@ def check_extension_source() -> None:
 
     _check("文件名前缀符合规范", 'LOG_PREFIX = "agent-ops-"' in ts)
     _check("落盘目录读平台变量", "LINKAI_STATS_PATH" in ts)
-    # 平台注入的变量名是 LINKAI_USERNAME（无下划线），源码里只许出现这一种写法。
-    _check("user_id 读平台变量", "LINKAI_USERNAME" in ts)
+    # 平台注入的变量名是 LINKAI_USER_NAME，源码里只许出现这一种写法。
+    _check("user_id 读平台变量", "LINKAI_USER_NAME" in ts)
     # 作废写法不许回流；拼出来比写死更好——这行本身不该成为"文档里还留着它"的证据。
-    _check("没有作废的变量名写法", ("LINKAI_USER" + "_NAME") not in ts)
+    _check("没有作废的变量名写法", ("LINKAI_USER" + "NAME") not in ts)
     _check("schema_version 是字符串常量", 'SCHEMA_VERSION = "1.0"' in ts)
 
     # 坑位守卫：pi 的 usage.input 已经减掉 cacheRead，再扣一次就会把输入报少。
