@@ -79,10 +79,9 @@ function appMeta(cwd) {
 }
 
 function userId() {
-  // 规范 v1.0 的变量名是 LINKAI_USERNAME（无下划线）；LINKAI_USER_NAME 是早期文档的写法，
-  // 一并认下：两个都不在才退回 OS 用户名——必填字段，缺了也不能跳过整条上报。
+  // 规范 v1.0 的变量名就是这个（无下划线），别再造变体；缺了退回 OS 用户名——
+  // 必填字段，取不到也不能跳过整条上报。
   if (process.env.LINKAI_USERNAME) return process.env.LINKAI_USERNAME
-  if (process.env.LINKAI_USER_NAME) return process.env.LINKAI_USER_NAME
   try {
     return os.userInfo().username || "unknown"
   } catch (e) {
