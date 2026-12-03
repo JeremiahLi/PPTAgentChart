@@ -241,7 +241,7 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 
 ## 附录 A：最小可用实现（可直接抄）
 
-> 本仓库落地位置：`.pi/extensions/pptagent-stats.ts`。未做第 5、6 节时可删掉 `readRunIo` / `taskSeq` 两段。
+> 本仓库落地位置：`.pi/extensions/agent-stats-log-collector.ts`。未做第 5、6 节时可删掉 `readRunIo` / `taskSeq` 两段。
 
 ```ts
 // @ts-nocheck

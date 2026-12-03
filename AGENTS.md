@@ -33,7 +33,7 @@
 | `.pi/engine/ingest/` | 摄入层：`docx_in.py`（去修订 + 抽图） |
 | `.pi/engine/build.py` | 编排层：merge → qc → render → fontcheck 一条命令 |
 | `.pi/engine/paths.py` | 资源根路径唯一来源（`.pi` 本身 = `PI_ROOT`） |
-| `.pi/engine/stats_io.py` | 运行统计埋点：`analyze` 写输入规模、`build` 写成品页数/字数到 `.pi/work/run-io.json`，供 pi 扩展生成上报日志（`.pi/extensions/pptagent-stats.ts`） |
+| `.pi/engine/stats_io.py` | 运行统计埋点：`analyze` 写输入规模、`build` 写成品页数/字数到 `.pi/work/run-io.json`，供 pi 扩展生成上报日志（`.pi/extensions/agent-stats-log-collector.ts`） |
 
 **分层靠依赖方向守着**：`geom.py` 只 import 标准库 + `theme`，不 import python-pptx /
 matplotlib / iconlib。所以 `dsl` / `plan` / `qc` 只要几何就能跑，`budget` 这类命令
@@ -109,7 +109,7 @@ python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine
 
 ## 运行统计上报 → `.pi/docs/stats-reporting.md`
 
-每轮运行结束由 `.pi/extensions/pptagent-stats.ts` 向 `LINKAI_STATS_PATH`（本地兜底
+每轮运行结束由 `.pi/extensions/agent-stats-log-collector.ts` 向 `LINKAI_STATS_PATH`（本地兜底
 `.pi/work/_linkai/stats/`）落一份 `agent-ops-*.json`，字段契约见
 `.pi/docs/spec/pptagentchart-stats-reporting-guide-v1.0.md`。挂点 `agent_start` →
 `message_end` → `agent_settled`，**不是"出文件之后"**；`app_info` 的页数/字数由

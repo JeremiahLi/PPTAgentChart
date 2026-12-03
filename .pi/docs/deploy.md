@@ -19,7 +19,7 @@
 
 | 时机 | 入口 | 行为 |
 |---|---|---|
-| pi 启动前 | `.pi/extensions/deps-bootstrap.ts`（同步工厂，长任务丢后台，进度走 widget） | **按 7 步走，每步都有日志**：①定位解释器 ②统计依赖闭包 ③读来源地址 ④本地比对（`--no-index`，不联网）⑤探测 server 连通性（TCP + 索引页）⑥从内网 server 下载（pip 输出逐块实时转发）⑦复检。依赖本来就齐时只走 1-4 步，**根本不碰网络**。结果缓存 24h |
+| pi 启动前 | `.pi/extensions/agent-wheels-bootstrap.ts`（同步工厂，长任务丢后台，进度走 widget） | **按 7 步走，每步都有日志**：①定位解释器 ②统计依赖闭包 ③读来源地址 ④本地比对（`--no-index`，不联网）⑤探测 server 连通性（TCP + 索引页）⑥从内网 server 下载（pip 输出逐块实时转发）⑦复检。依赖本来就齐时只走 1-4 步，**根本不碰网络**。结果缓存 24h |
 | 首次部署 / 环境坏了 | `.pi/setup.bat`（从仓库根执行） | 优先 `py -3.12`；有 `.pi/wheels/py3XY` 就离线装，没有才走内网镜像 |
 | 换机 / 补包 | `.pi/wheels/README.md` | `pip download` 到对应版本子目录 |
 
@@ -117,7 +117,7 @@ pip 会顺着依赖树再装 13 个传递依赖。闭包由 `collectDepTree` 用
 
 ## 单文件脚本：配置内联，清单只读 requirements.txt
 
-`.pi/extensions/deps-bootstrap.ts` **不绑定本项目、不读任何外部配置文件**：一个 .ts 丢进任意
+`.pi/extensions/agent-wheels-bootstrap.ts` **不绑定本项目、不读任何外部配置文件**：一个 .ts 丢进任意
 pi 项目的 `.pi/extensions/`（放 `~/.pi/agent/extensions/` 则全局生效）就能工作。
 
 分工是明确的两半：

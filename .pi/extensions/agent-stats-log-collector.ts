@@ -23,6 +23,29 @@ import path from "node:path"
 var SCHEMA_VERSION = "1.0"
 var LOG_PREFIX = "agent-ops-"
 
+// ---------------------------------------------------------------- 注入变量
+
+// 平台注入的口径是**进程内全局变量**，启动器也可能落到环境变量：
+// 两边都读，缺一处就静默退回兜底路径（历史上 stats 只读 env，平台一改成全局变量就写错目录）。
+function linkaiVar(name) {
+  try {
+    if (typeof globalThis !== "undefined" && globalThis && typeof globalThis[name] === "string" && globalThis[name].trim()) {
+      return globalThis[name].trim()
+    }
+  } catch (e) {}
+  try {
+    if (typeof global !== "undefined" && global && typeof global[name] === "string" && global[name].trim()) {
+      return global[name].trim()
+    }
+  } catch (e) {}
+  try {
+    if (process.env && typeof process.env[name] === "string" && process.env[name].trim()) {
+      return String(process.env[name]).trim()
+    }
+  } catch (e) {}
+  return ""
+}
+
 // ---------------------------------------------------------------- 纯函数
 
 function pad(n, w) {
@@ -72,16 +95,17 @@ function appMeta(cwd) {
     var j = JSON.parse(fs.readFileSync(path.join(cwd, ".pi", "agent.json"), "utf8"))
     out = { id: j.app_id, version: j.app_version || j.version, name: j.app_name }
   } catch (e) {}
-  out.id = out.id || process.env.LINKAI_APP_ID || "unknown"
-  out.version = out.version || process.env.LINKAI_APP_VERSION || "0.0.0"
-  out.name = out.name || process.env.LINKAI_APP_NAME || out.id
+  out.id = out.id || linkaiVar("LINKAI_APP_ID") || "unknown"
+  out.version = out.version || linkaiVar("LINKAI_APP_VERSION") || "0.0.0"
+  out.name = out.name || linkaiVar("LINKAI_APP_NAME") || out.id
   return { app_id: String(out.id), app_version: String(out.version), app_name: String(out.name) }
 }
 
 function userId() {
   // 平台注入的用户名变量（唯一写法，不许再造变体）；缺了退回 OS 用户名——
   // 必填字段，取不到也不能跳过整条上报。
-  if (process.env.LINKAI_USER_NAME) return process.env.LINKAI_USER_NAME
+  var injected = linkaiVar("LINKAI_USER_NAME")
+  if (injected) return injected
   try {
     return os.userInfo().username || "unknown"
   } catch (e) {
@@ -90,7 +114,11 @@ function userId() {
 }
 
 function statsDir(cwd) {
-  return process.env.LINKAI_STATS_PATH || path.join(cwd, ".pi", "work", "_linkai", "stats")
+  // 同样先读进程内全局变量，再读 env（见 linkaiVar）；
+  // 只注入上级目录时退化到它，最后才落本仓库兜底。
+  return linkaiVar("LINKAI_STATS_PATH")
+    || linkaiVar("LINKAI_STATS_ROOT_PATH")
+    || path.join(cwd, ".pi", "work", "_linkai", "stats")
 }
 
 function readJson(file) {

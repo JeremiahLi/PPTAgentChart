@@ -85,7 +85,7 @@ def check_run_io(tmp: Path) -> None:
 
 def check_extension_source() -> None:
     print("== 2. 扩展源码：规范 v1.0 的字段一个不缺 ==")
-    ts = (PI_ROOT / "extensions" / "pptagent-stats.ts").read_text(encoding="utf-8")
+    ts = (PI_ROOT / "extensions" / "agent-stats-log-collector.ts").read_text(encoding="utf-8")
 
     required = [
         "schema_version", "log_id", "started_at", "app_id", "app_version",
@@ -98,6 +98,8 @@ def check_extension_source() -> None:
 
     _check("文件名前缀符合规范", 'LOG_PREFIX = "agent-ops-"' in ts)
     _check("落盘目录读平台变量", "LINKAI_STATS_PATH" in ts)
+    # 平台注入的是进程内全局变量，只读 env 会在平台上线后静默写错目录。
+    _check("变量读取同时认进程内全局变量", "globalThis" in ts)
     # 平台注入的变量名是 LINKAI_USER_NAME，源码里只许出现这一种写法。
     _check("user_id 读平台变量", "LINKAI_USER_NAME" in ts)
     # 作废写法不许回流；拼出来比写死更好——这行本身不该成为"文档里还留着它"的证据。
