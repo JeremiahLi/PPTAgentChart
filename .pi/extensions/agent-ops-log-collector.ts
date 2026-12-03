@@ -59,11 +59,11 @@ function resolvePiProjectRoot() {
 }
 
 /**
- * 按名字取注入的路径：进程内全局变量优先，其次同名环境变量
+ * 读一个 LINKAI_* 路径变量：进程内全局变量优先，其次同名环境变量
  * （启动器/宿主可能只往其中一处注入，两处都读以免静默失效）。
- * 不存在或为空白串返回空串，交给上层兜底。
+ * 不存在、或为空白串，返回空串。
  */
-function readInjectedPath(name) {
+function readLinkaiVar(name) {
   var candidates = []
   try { if (typeof globalThis !== 'undefined' && globalThis) candidates.push(globalThis[name]) } catch (e) {}
   try { if (typeof global !== 'undefined' && global) candidates.push(global[name]) } catch (e) {}
@@ -81,24 +81,22 @@ var FALLBACK_OPS_ROOT = path.join(PI_PROJECT_ROOT, '.pi', 'logs')
 
 /**
  * 捕获根目录优先级：
- *   1. LINKAI_OPS_PATH        —— 应用专属目录（<ROOT>/<app>），首选
- *   2. LINKAI_OPS_ROOT_PATH   —— 上级目录，只注入它时退化到它（少一层应用目录）
- *   3. <pi 项目根>/.pi/logs   —— 兜底
+ *   1. LINKAI_OPS_PATH（叶子，含 app 段）优先
+ *   2. LINKAI_OPS_ROOT_PATH（同上，叶子缺失时的退路）
+ *   3. <pi 项目根>/.pi/logs（兜底）
+ * 退到 ROOT 时落盘层级少一段 app 目录，仍在上传端递归扫描的范围内，不会丢数据。
  *
- * 路径解析必须**推迟到首次使用**：宿主先 import 各扩展、再调各自的默认导出，
+ * 解析必须**推迟到首次使用**：宿主先 import 各扩展、再调各自的默认导出，
  * 本地打桩（linkai-locals.ts）的注入时机取决于扩展加载顺序，可能晚于本模块求值。
- * 在模块顶层就把 SPOOL_DIR 落成常量，等于把兜底值冻死，之后注入也不生效。
- * 兜底结果不缓存（每次重算），一旦拿到注入值即锁定。
+ * 在模块顶层就把 SPOOL_DIR 算成常量，等于把兜底值冻死，之后注入也不生效。
+ * 兜底结果不缓存（每次重算），拿到注入值后锁定。
  */
 var _paths = null
 function paths() {
   if (_paths && _paths.source !== 'fallback') return _paths
-  var root = readInjectedPath('LINKAI_OPS_PATH')
-  var source = 'LINKAI_OPS_PATH'
-  if (!root) {
-    root = readInjectedPath('LINKAI_OPS_ROOT_PATH')
-    source = root ? 'LINKAI_OPS_ROOT_PATH' : 'fallback'
-  }
+  var leaf = readLinkaiVar('LINKAI_OPS_PATH')
+  var root = leaf || readLinkaiVar('LINKAI_OPS_ROOT_PATH')
+  var source = leaf ? 'LINKAI_OPS_PATH' : (root ? 'LINKAI_OPS_ROOT_PATH' : 'fallback')
   var spool = path.resolve(root || FALLBACK_OPS_ROOT)
   // 日志目录：PI_CAPTURE_LOG_DIR > 兜底时与捕获文件同放 .pi/logs > 扩展同级 logs > spool/logs
   var logDir = process.env.PI_CAPTURE_LOG_DIR
