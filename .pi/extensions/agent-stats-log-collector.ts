@@ -21,7 +21,7 @@ import os from "node:os"
 import path from "node:path"
 
 var SCHEMA_VERSION = "1.0"
-var LOG_PREFIX = "agent-ops-"
+var LOG_PREFIX = "agent-stats-"
 
 // ---------------------------------------------------------------- 注入变量
 

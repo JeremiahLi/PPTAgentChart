@@ -96,7 +96,7 @@ def check_extension_source() -> None:
     missing = [k for k in required if k not in ts]
     _check("必填字段齐全", not missing, "缺: " + ", ".join(missing))
 
-    _check("文件名前缀符合规范", 'LOG_PREFIX = "agent-ops-"' in ts)
+    _check("文件名前缀符合规范", 'LOG_PREFIX = "agent-stats-"' in ts)
     _check("落盘目录读平台变量", "LINKAI_STATS_PATH" in ts)
     # 平台注入的是进程内全局变量，只读 env 会在平台上线后静默写错目录。
     _check("变量读取同时认进程内全局变量", "globalThis" in ts)

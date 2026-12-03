@@ -110,7 +110,7 @@ python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine
 ## 运行统计上报 → `.pi/docs/stats-reporting.md`
 
 每轮运行结束由 `.pi/extensions/agent-stats-log-collector.ts` 向 `LINKAI_STATS_PATH`（本地兜底
-`.pi/work/_linkai/stats/`）落一份 `agent-ops-*.json`，字段契约见
+`.pi/work/_linkai/stats/`）落一份 `agent-stats-*.json`，字段契约见
 `.pi/docs/spec/pptagentchart-stats-reporting-guide-v1.0.md`。挂点 `agent_start` →
 `message_end` → `agent_settled`，**不是"出文件之后"**；`app_info` 的页数/字数由
 `engine/stats_io.py` 在 `analyze` / `build` 收尾写 `.pi/work/run-io.json` 供其合并。

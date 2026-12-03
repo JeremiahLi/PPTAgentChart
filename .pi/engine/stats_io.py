@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """运行统计埋点：把「输入规模 / 输出成品」写成扩展可读的 run-io.json。
 
-为什么要有这一层：`.pi/extensions/pptagent-stats.ts` 跑在 pi 进程里，看不到
+为什么要有这一层：`.pi/extensions/agent-stats-log-collector.ts` 跑在 pi 进程里，看不到
 只有 python-pptx 才知道的页数与字数；扩展自己解 zip 就是第二套口径，迟早与渲染
 结果漂移。所以数据在产生它的地方采集——
 

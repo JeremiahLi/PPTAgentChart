@@ -121,6 +121,6 @@
 
 ## 六、文件与格式
 
-- 上报文件：`agent-ops-{app_id}-{YYYYMMDD-HH-mm-ss-SSS}.json`，**一次回答一个文件，文件内一条记录**。日志保存位置为进程内全局变量`LINKAI_STATS_PATH`。
+- 上报文件：`agent-stats-{app_id}-{YYYYMMDD-HH-mm-ss-SSS}.json`，**一次回答一个文件，文件内一条记录**。日志保存位置为进程内全局变量`LINKAI_STATS_PATH`。
 - `app_id` 拼进文件名前需规范化：只允许 `[a-z0-9-]`，大写转小写，空格、`/` 等替换为 `-`；规范化只影响文件名，字段值仍用原始 `app_id`。
 

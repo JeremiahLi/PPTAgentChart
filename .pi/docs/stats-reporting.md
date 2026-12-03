@@ -1,7 +1,7 @@
 # Agent 运行统计上报（stats）实现指南
 
 > 适用对象：**任何基于 pi coding-agent 的 agent**（不限本仓库）。照本文做完，每个 agent 都会在
-> 每轮运行结束时落一份合规的 `agent-ops-*.json`。
+> 每轮运行结束时落一份合规的 `agent-stats-*.json`。
 >
 > 字段契约的唯一权威是源规范 `.pi/docs/spec/pptagentchart-stats-reporting-guide-v1.0.md`（v1.0）。
 > 本文不重复它的字段表，只回答规范没写的那半件事：**在 pi 里怎么取到这些值、挂在哪、别踩什么**。
@@ -150,7 +150,7 @@ const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens)
 | 项 | 规则 |
 |---|---|
 | 目录 | `LINKAI_STATS_PATH`（平台注入，绝对路径）。未注入时兜底 `ctx.cwd/.pi/work/_linkai/stats`，并 `mkdir -p` |
-| 文件名 | `agent-ops-{规范化 app_id}-{YYYYMMDD-HH-mm-ss-SSS}.json` |
+| 文件名 | `agent-stats-{规范化 app_id}-{YYYYMMDD-HH-mm-ss-SSS}.json` |
 | `app_id` 规范化 | 只留 `[a-z0-9-]`：大写转小写，空格/`/`/`_` 等一律换 `-`。**只影响文件名，字段值写原值** |
 | 文件内 | 一条记录（一个对象），UTF-8、2 空格缩进、末尾换行 |
 | 同毫秒撞名 | 追加 `-2`、`-3`，不覆盖 |
@@ -216,7 +216,7 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 
 | 项 | 命令 / 操作 | 期望 |
 |---|---|---|
-| 扩展能加载 | `pi --print "你好"` | `.pi/work/_linkai/stats/` 下出现 `agent-ops-<app>-<时间>.json` |
+| 扩展能加载 | `pi --print "你好"` | `.pi/work/_linkai/stats/` 下出现 `agent-stats-<app>-<时间>.json` |
 | 字段合规 | 打开 json 对照第 3 节 | 必填齐全；`schema_version` 是字符串；`duration_ms` 是整数 |
 | token 正确 | 与 `/session` 显示的用量比 | 同一数量级；`input+cached` 不被重复扣减 |
 | 失败也报 | 把模型地址改成不可达，跑一轮 | 仍生成文件，`status=failure`，`error` 有摘要 |
@@ -356,7 +356,7 @@ export default function (pi) {
         rec.error = String((run.last && run.last.errorMessage) || "run failed").slice(0, 500)
       }
       var dir = statsDir(ctx.cwd)
-      var base = "agent-ops-" + slug(app.id) + "-" + t.file
+      var base = "agent-stats-" + slug(app.id) + "-" + t.file
       var file = path.join(dir, base + ".json"), n = 2
       while (fs.existsSync(file)) { file = path.join(dir, base + "-" + n + ".json"); n += 1 }
       fs.writeFileSync(file, JSON.stringify(rec, null, 2) + "\n", "utf8")
