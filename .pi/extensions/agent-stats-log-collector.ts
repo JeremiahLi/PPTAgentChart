@@ -15,9 +15,12 @@
 // 第 2 层是启发式：只认文档类扩展名、只认 read/write/edit 这类工具、跳过工程内部目录。
 //
 // 附加指标：LINKAI_VALUABLE_INFO（进程内变量，自然语言）
-//   原文整段进 app_info.valuable_info；里面 "键=数字 / 键：数字" 的片段再展开成
-//   独立指标。这是对 v1.0 的向后兼容扩展：出现附加字段时 schema_version 记 "1.1"，
-//   没有附加字段时仍是 "1.0"，老记录格式一个字节都不变。
+//   自然语言照存进 app_info.valuable_info；要数字就在里面嵌取数指令：
+//     "@问题数=rows(out/review.xlsx!问题清单#header=1)"
+//   算子封闭（rows / table_rows / hits / len / slides / pages），必须给全
+//   文件+位置+口径。脚本不猜语义——"发现了多少问题"不会自己变成数字。
+//   算不出或不便落在产物里的，写 <项目根>/.pi/work/metrics.json 自报。
+//   schema 版本是条件式的：只有原文（字符串字段）才升 "1.1"，纯数字指标仍是 "1.0"。
 //
 // 三条不能破的口径（源自规范硬规则）：
 //   · 终点是 agent_settled，不是"产出文件之后"——失败/超时/被打断才收得到
@@ -294,31 +297,43 @@ function zipText(buf, name) {
 }
 
 // .pptx：页数取 presentation.xml 里的 <p:sldId>，字数取各 slide 的 <a:t>。
-function measurePptx(buf) {
-  var out = {}
+function pptxPages(buf) {
   var idx = readZipIndex(buf)
-  if (!idx) return out
+  if (!idx) return null
   var pres = unzipEntry(buf, idx["ppt/presentation.xml"])
-  if (pres) {
-    var pages = (pres.toString("utf8").match(/<p:sldId\b/g) || []).length
-    if (pages > 0) out.pages = pages
-  }
-  var chars = 0
-  var hit = false
+  if (!pres) return null
+  var n = (pres.toString("utf8").match(/<p:sldId\b/g) || []).length
+  return n > 0 ? n : null
+}
+
+function pptxText(buf) {
+  var idx = readZipIndex(buf)
+  if (!idx) return ""
+  var out = []
   for (var name in idx) {
     if (!/^ppt\/slides\/slide\d+\.xml$/.test(name)) continue
     var raw = unzipEntry(buf, idx[name])
-    if (!raw) continue
-    hit = true
-    chars += countRuns(raw.toString("utf8"), /<a:t>([\s\S]*?)<\/a:t>/g)
+    if (raw) out.push(raw.toString("utf8"))
   }
-  if (hit) out.chars = chars
+  return out.join("\n")
+}
+
+function measurePptx(buf) {
+  var out = {}
+  var pages = pptxPages(buf)
+  if (pages) out.pages = pages
+  var text = pptxText(buf)
+  if (text) out.chars = countRuns(text, /<a:t>([\s\S]*?)<\/a:t>/g)
   return out
 }
 
 // .docx：只有字数，没有页数——分页要 Word 渲染，宁可不报也别拿字数估。
+function docxText(buf) {
+  return zipText(buf, "word/document.xml")
+}
+
 function measureDocx(buf) {
-  var doc = zipText(buf, "word/document.xml")
+  var doc = docxText(buf)
   if (!doc) return {}
   return { chars: countRuns(doc, /<w:t[^>]*>([\s\S]*?)<\/w:t>/g) }
 }
@@ -331,14 +346,18 @@ function measureXlsx(buf) {
 }
 
 // .pdf：只数页。对象流会压缩对象字典，数不到就返回空——不编。
-function measurePdf(buf) {
+function pdfPages(buf) {
   try {
-    var txt = buf.toString("latin1")
-    var pages = (txt.match(/\/Type\s*\/Page[^s]/g) || []).length
-    return pages > 0 ? { pages: pages } : {}
+    var n = (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length
+    return n > 0 ? n : null
   } catch (e) {
-    return {}
+    return null
   }
+}
+
+function measurePdf(buf) {
+  var pages = pdfPages(buf)
+  return pages ? { pages: pages } : {}
 }
 
 // 一个文件的页数/字数。取不到就返回空对象（不是 0）。
@@ -429,6 +448,16 @@ function noteFile(files, abs, op) {
 }
 
 // ---------------------------------------------------------------- 附加指标（LINKAI_VALUABLE_INFO）
+//
+// 变量是**自然语言**，里面可以嵌取数指令，语法是一句话的事：
+//
+//   "按客户模板逐条核对，高危偏多。@问题数=rows(out/review.xlsx!问题清单#header=1)
+//    @高危数=rows(out/review.xlsx!问题清单#header=1#where=级别=高)"
+//
+// `@名称=算子(参数)` 是**可执行的**，前面那段是**给人看的**（原文照存）。
+// 算子表是封闭的（见 OPS）：脚本不解析自然语言、不做推断——"发现了多少问题"
+// 这种句子不会自动变成数字，因为"一个问题怎么算"只有写这个变量的 Agent 知道。
+// 谁定义口径，谁把口径写进指令；写不出指令的，走下方 metrics.json 自报。
 
 var RESERVED_INFO = {
   duration_ms: 1, task_seq: 1, valuable_info: 1,
@@ -436,9 +465,12 @@ var RESERVED_INFO = {
   output_file_nums: 1, output_file_pages: 1, output_file_chars: 1,
 }
 
-// 自然语言里只认 "键=数字 / 键：数字" 这种明确的赋值片段。
-// 不做分词、不做推断——猜出来的指标比没有更糟（消费端会当真）。
-function parseMetrics(text) {
+function hasOwn(o, k) {
+  return Object.prototype.hasOwnProperty.call(o, k)
+}
+
+// 兜底：纯文本里写死的 "键=数字 / 键：数字"（能写指令就不用这个，但写了也认）。
+function parseInlineNumbers(text) {
   var out = {}
   var n = 0
   if (!text) return out
@@ -446,10 +478,354 @@ function parseMetrics(text) {
   var m
   while ((m = re.exec(text)) && n < MAX_EXTRA_METRICS) {
     var key = String(m[1]).replace(/的$/, "")
-    if (!key || RESERVED_INFO[key.toLowerCase()]) continue
-    if (Object.prototype.hasOwnProperty.call(out, key)) continue
+    if (!key || RESERVED_INFO[key.toLowerCase()] || hasOwn(out, key)) continue
     out[key] = Number(m[2])
     n += 1
+  }
+  return out
+}
+
+// 拆指令：按 "@" 切片，切完把指令部分从正文里摘掉，剩下的自然语言才进 valuable_info。
+// 不这么切的话，正则里的 ")" 会把参数截断（例如 hits(x.md#match=问题\(\d+\))）。
+function splitDirectives(text) {
+  var directives = []
+  var parts = String(text || "").split("@")
+  var rest = parts[0]
+  for (var i = 1; i < parts.length; i++) {
+    var seg = parts[i]
+    var lp = seg.indexOf("(")
+    var rp = seg.lastIndexOf(")")
+    var eq = seg.indexOf("=")
+    var name = eq > 0 ? seg.slice(0, eq).trim() : ""
+    if (lp > eq && eq > 0 && rp > lp && /^[A-Za-z0-9_\u4e00-\u9fa5]{1,30}$/.test(name)) {
+      directives.push({
+        name: name,
+        op: seg.slice(eq + 1, lp).trim(),
+        args: seg.slice(lp + 1, rp),
+      })
+      rest += seg.slice(rp + 1) // 指令后面可能还跟着自然语言
+    } else {
+      rest += "@" + seg
+    }
+  }
+  return { directives: directives, text: rest.replace(/\s+/g, " ").trim() }
+}
+
+// `文件!工作表#k=v#k=v` → { file, opts }
+function splitArgs(s) {
+  var hash = s.indexOf("#")
+  var head = (hash >= 0 ? s.slice(0, hash) : s).trim()
+  var opts = {}
+  if (hash >= 0) {
+    var parts = s.slice(hash + 1).split("#")
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf("=")
+      if (eq > 0) opts[parts[i].slice(0, eq).trim().toLowerCase()] = parts[i].slice(eq + 1).trim()
+    }
+  }
+  head = head.replace(/^["']|["']$/g, "")
+  var bang = head.indexOf("!")
+  if (bang >= 0) {
+    opts.sheet = head.slice(bang + 1).trim()
+    head = head.slice(0, bang).trim()
+  }
+  return { file: head, opts: opts }
+}
+
+function toInt(v, dft) {
+  var n = Number(v)
+  return isFinite(n) && n >= 0 ? Math.trunc(n) : dft
+}
+
+function readWhole(file) {
+  try {
+    var st = fs.statSync(file)
+    if (!st.isFile() || st.size > MAX_MEASURE_BYTES) return null
+    return fs.readFileSync(file)
+  } catch (e) {
+    return null
+  }
+}
+
+// ---- xlsx 逐行读（算"表里有多少条"必须按行，字数帮不上忙）
+
+// 共享字符串表：一个 <si> 里可能有多段 <t>（富文本），拼起来才是完整文本。
+function xlsxSharedStrings(buf, idx) {
+  var raw = unzipEntry(buf, idx["xl/sharedStrings.xml"])
+  if (!raw) return []
+  var text = raw.toString("utf8")
+  var out = []
+  var sre = /<si\b[^>]*>([\s\S]*?)<\/si>/g
+  var m
+  while ((m = sre.exec(text))) {
+    var parts = []
+    var tre = /<t\b[^>]*>([\s\S]*?)<\/t>/g
+    var tm
+    while ((tm = tre.exec(m[1]))) parts.push(xmlText(tm[1]))
+    out.push(parts.join(""))
+  }
+  return out
+}
+
+function attr(tag, name) {
+  var m = new RegExp("\\b" + name + '="([^"]*)"').exec(tag)
+  return m ? xmlText(m[1]) : ""
+}
+
+// 单元格：t=s 查共享字符串，t=inlineStr 取内联 <t>，其余 <v> 原样（数字/日期都按文本比）。
+function xlsxCellValue(inner, type, sst) {
+  if (!inner) return ""
+  var t = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(inner)
+  var v = /<v>([\s\S]*?)<\/v>/.exec(inner)
+  if (type === "s") {
+    var i = Number(v ? xmlText(v[1]).trim() : "")
+    return isFinite(i) && sst[i] != null ? String(sst[i]) : ""
+  }
+  if (v) return xmlText(v[1]).trim()
+  return t ? xmlText(t[1]).trim() : ""
+}
+
+// 一张表 → 行数组（每行 { 列字母: 值 }）。指定的表名不存在就返回 null，不退回第一张表。
+function xlsxSheetRows(buf, idx, sst, sheetName) {
+  var wbRaw = unzipEntry(buf, idx["xl/workbook.xml"])
+  if (!wbRaw) return null
+  var sheets = []
+  var sre = /<sheet\b([^>]*?)\/>/g
+  var m
+  var wb = wbRaw.toString("utf8")
+  while ((m = sre.exec(wb))) sheets.push({ name: attr(m[1], "name"), rid: attr(m[1], "r:id") })
+  if (!sheets.length) return null
+  var pick = sheets[0]
+  if (sheetName) {
+    var found = null
+    for (var i = 0; i < sheets.length; i++) {
+      if (sheets[i].name === sheetName) found = sheets[i]
+    }
+    if (!found) return null
+    pick = found
+  }
+  // 表名 → 实际文件：靠 workbook.xml.rels 里的 rId 映射，映射不到才退回 sheet1.xml
+  var target = ""
+  var relsRaw = unzipEntry(buf, idx["xl/_rels/workbook.xml.rels"])
+  if (relsRaw) {
+    var rre = /<Relationship\b([^>]*?)\/>/g
+    var rm
+    var rels = relsRaw.toString("utf8")
+    while ((rm = rre.exec(rels))) {
+      if (attr(rm[1], "Id") === pick.rid) {
+        target = attr(rm[1], "Target")
+        break
+      }
+    }
+  }
+  if (!target) target = "worksheets/sheet1.xml"
+  target = target.replace(/^\.\//, "").replace(/^\//, "")
+  if (target.indexOf("xl/") !== 0) target = "xl/" + target
+
+  var raw = unzipEntry(buf, idx[target])
+  if (!raw) return null
+  var text = raw.toString("utf8")
+  var rows = []
+  var rre2 = /<row\b[^>]*>([\s\S]*?)<\/row>/g
+  var r2
+  while ((r2 = rre2.exec(text))) {
+    var cells = {}
+    var filled = false
+    var cre = /<c\b([^>]*?)\/>|<c\b([^>]*?)>([\s\S]*?)<\/c>/g
+    var c
+    while ((c = cre.exec(r2[1]))) {
+      var tag = c[1] != null ? c[1] : c[2]
+      var inner = c[3] || ""
+      var colm = /\br="([A-Z]+)\d+"/.exec(tag)
+      if (!colm) continue
+      var val = xlsxCellValue(inner, attr(tag, "t"), sst)
+      if (val !== "") filled = true
+      cells[colm[1]] = val
+    }
+    if (filled) rows.push(cells) // 尾部空行（Excel 常见）不算数据
+  }
+  return rows
+}
+
+function resolveFile(p, root) {
+  if (!p) return ""
+  return path.isAbsolute(p) ? p : path.resolve(root, p)
+}
+
+// ---- 算子：只放"结果确定、可自证"的几种，每一种都要求给全 文件+位置+口径
+
+// rows(文件[!工作表][#header=N][#where=列名=值,列名=值]) —— 表格行数（默认不含表头）
+function opRows(file, opts) {
+  var buf = readWhole(file)
+  if (!buf) return null
+  var idx = readZipIndex(buf)
+  if (!idx) return null
+  var rows = xlsxSheetRows(buf, idx, xlsxSharedStrings(buf, idx), opts.sheet || "")
+  if (!rows) return null
+  var header = toInt(opts.header, 0)
+  var conds = []
+  var where = opts.where || ""
+  var parts = where.split(/[,，]/)
+  for (var i = 0; i < parts.length; i++) {
+    var eq = parts[i].indexOf("=")
+    if (eq > 0) conds.push({ key: parts[i].slice(0, eq).trim(), val: parts[i].slice(eq + 1).trim() })
+  }
+  // 条件列先按表头名解析（表头行由 #header 指明），也允许直接写列字母
+  var headRow = rows[header > 0 ? header - 1 : 0] || {}
+  var plan = []
+  for (var j = 0; j < conds.length; j++) {
+    var col = ""
+    if (/^[A-Z]{1,3}$/.test(conds[j].key)) col = conds[j].key
+    else {
+      for (var k in headRow) {
+        if (String(headRow[k]).trim() === conds[j].key) col = k
+      }
+    }
+    if (!col) return null // 条件列找不到：整条不报，别给个假数
+    plan.push({ col: col, val: conds[j].val })
+  }
+  var n = 0
+  for (var r = header; r < rows.length; r++) {
+    var ok = true
+    for (var p = 0; p < plan.length; p++) {
+      var v = rows[r][plan[p].col]
+      if (String(v == null ? "" : v).trim() !== plan[p].val) {
+        ok = false
+        break
+      }
+    }
+    if (ok) n += 1
+  }
+  return n
+}
+
+// table_rows(文件[#header=1]) —— Word 全部表格的行数之和（默认每表扣一行表头）
+function opTableRows(file, opts) {
+  var buf = readWhole(file)
+  if (!buf) return null
+  var doc = docxText(buf)
+  if (!doc) return null
+  var tables = (doc.match(/<w:tbl\b/g) || []).length
+  if (!tables) return null
+  var rows = (doc.match(/<w:tr\b/g) || []).length
+  var n = rows - toInt(opts.header, 1) * tables
+  return n >= 0 ? n : null
+}
+
+// hits(文件#match=正则) —— 文本里匹配到多少次（跨段落的正则要自己处理换行）
+function opHits(file, opts) {
+  var pat = opts.match || opts.pattern
+  if (!pat) return null
+  var ext = path.extname(file).toLowerCase()
+  var buf = readWhole(file)
+  if (!buf) return null
+  var text
+  if (ext === ".docx") text = docxText(buf)
+  else if (ext === ".pptx") text = pptxText(buf)
+  else if (ext === ".xlsx") text = zipText(buf, "xl/sharedStrings.xml")
+  else text = buf.toString("utf8")
+  if (text == null) return null
+  text = text.replace(/<[^>]+>/g, "") // 去掉标签，留下正文
+  var re
+  try {
+    re = new RegExp(pat, "g")
+  } catch (e) {
+    return null
+  }
+  var m = text.match(re)
+  return m ? m.length : 0
+}
+
+// len(文件[#at=a.b.c]) —— JSON 数组长度（不给 at 就取根）
+function opLen(file, opts) {
+  var data
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"))
+  } catch (e) {
+    return null
+  }
+  var cur = data
+  var at = opts.at || ""
+  if (at) {
+    var segs = at.split(".")
+    for (var i = 0; i < segs.length; i++) {
+      if (cur == null) return null
+      cur = cur[segs[i]]
+    }
+  }
+  return Array.isArray(cur) ? cur.length : null
+}
+
+function opSlides(file) {
+  var buf = readWhole(file)
+  return buf ? pptxPages(buf) : null
+}
+
+function opPages(file) {
+  var buf = readWhole(file)
+  return buf ? pdfPages(buf) : null
+}
+
+var OPS = {
+  rows: opRows,
+  table_rows: opTableRows,
+  hits: opHits,
+  len: opLen,
+  slides: opSlides,
+  pages: opPages,
+}
+
+function evalDirective(d, root) {
+  var fn = OPS[d.op]
+  if (!fn) return null
+  var a = splitArgs(d.args)
+  var file = resolveFile(a.file, root)
+  if (!file) return null
+  return fn(file, a.opts)
+}
+
+// 跑完所有指令。取不到的**不写**并留一行日志——给个 0 比没写更坏（看板会当真）。
+function computeMetrics(text, root) {
+  var parsed = splitDirectives(text)
+  var values = {}
+  for (var i = 0; i < parsed.directives.length; i++) {
+    var d = parsed.directives[i]
+    var got = null
+    try {
+      got = evalDirective(d, root)
+    } catch (e) {
+      got = null
+    }
+    if (typeof got === "number" && isFinite(got) && got >= 0) {
+      if (RESERVED_INFO[d.name.toLowerCase()] || hasOwn(values, d.name)) continue
+      if (Object.keys(values).length >= MAX_EXTRA_METRICS) break
+      values[d.name] = Math.trunc(got)
+    } else {
+      console.error("[stats] 取数失败: " + d.name + "=" + d.op + "(" + d.args + ")")
+    }
+  }
+  return { values: values, text: parsed.text }
+}
+
+// ---- Agent 自报：数不落在产物里（或算完就丢了）时，让 Agent 自己写一行
+// <项目根>/.pi/work/metrics.json = { "问题数": 12, "高危数": 3 }
+// 只认窗口内的文件（上一轮留的旧文件不算），只收非负整数。
+function reportedMetrics(root, sinceMs, nowMs) {
+  var file = path.join(root, ".pi", "work", "metrics.json")
+  var st
+  try {
+    st = fs.statSync(file)
+  } catch (e) {
+    return {}
+  }
+  if (!(st.mtimeMs >= sinceMs - 1000 && st.mtimeMs <= nowMs + 5000)) return {}
+  var data = readJson(file)
+  var out = {}
+  for (var k in data) {
+    var v = data[k]
+    if (typeof v !== "number" || !isFinite(v) || v < 0 || Math.floor(v) !== v) continue
+    if (RESERVED_INFO[k.toLowerCase()]) continue
+    out[k] = v
   }
   return out
 }
@@ -621,19 +997,29 @@ function settle(aborted, cwd) {
     if (oc) info.output_file_chars = oc
   }
 
-  // 附加指标：原文照存，能确定解析的数字再展开。有附加字段才升 1.1，
-  // 没有就和历史记录逐字节一致（消费端按主版本路由，1.x 通吃）。
+  // 附加指标：先跑取数指令，再让 Agent 自报覆盖（"我算过"比从产物反推更权威）。
+  // 数字指标完全落在 v1.0 的 app_info 定义内（非负整数），不破坏 schema；
+  // 只有原文那段自然语言是字符串字段，才需要升到 1.1。
   var extended = false
   var valuable = linkaiVar("LINKAI_VALUABLE_INFO")
-  if (valuable) {
-    info.valuable_info = valuable.slice(0, MAX_VALUABLE_CHARS)
+  var metrics = valuable ? computeMetrics(valuable, root) : { values: {}, text: "" }
+  var inline = parseInlineNumbers(metrics.text)
+  for (var ik in inline) {
+    if (!hasOwn(metrics.values, ik)) metrics.values[ik] = inline[ik]
+  }
+  var reported = reportedMetrics(root, r.t0, now)
+  for (var rk in reported) metrics.values[rk] = reported[rk] // 自报覆盖指令
+
+  var added = 0
+  for (var mk in metrics.values) {
+    if (added >= MAX_EXTRA_METRICS) break
+    if (hasOwn(info, mk)) continue
+    info[mk] = metrics.values[mk]
+    added += 1
+  }
+  if (metrics.text) {
+    info.valuable_info = metrics.text.slice(0, MAX_VALUABLE_CHARS)
     extended = true
-    var extras = parseMetrics(valuable)
-    for (var k in extras) {
-      if (Object.prototype.hasOwnProperty.call(info, k)) continue
-      info[k] = extras[k]
-    }
-    if (Object.keys(extras).length) extended = true
   }
   rec.app_info = info
   if (extended) rec.schema_version = SCHEMA_V1_1

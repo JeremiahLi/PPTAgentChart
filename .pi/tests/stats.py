@@ -21,6 +21,7 @@ python-pptx 不在开发机上（离线机才有），所以 OOXML 样本用标�
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -137,6 +138,11 @@ def check_extension_source() -> None:
     _check("读 LINKAI_VALUABLE_INFO", "LINKAI_VALUABLE_INFO" in ts)
     _check("原文进 app_info.valuable_info", "info.valuable_info" in ts)
     _check("含附加字段时才升 schema 1.1", 'SCHEMA_V1_1 = "1.1"' in ts)
+    # 取数算子表：少一个算子，用它的 agent 就静默拿不到数（只留一行 console.error）。
+    missing_ops = [op for op in ("rows", "table_rows", "hits", "len", "slides", "pages")
+                   if not re.search(r"^\s+%s: op" % op, ts, re.M)]
+    _check("算子表齐全", not missing_ops, "缺: " + ", ".join(missing_ops))
+    _check("支持 Agent 自报 metrics.json", "metrics.json" in ts)
 
 
 # ------------------------------------------------------------------ 3. 行为
@@ -155,6 +161,13 @@ function fire(n, e, c) { for (const f of (H[n] || [])) f(e || {}, c || {}) }
 
 ext(pi)
 fire("agent_start", {}, { cwd: cfg.proj })
+// 运行中间落盘的东西（模拟 Agent 在收尾时自己写 metrics.json）
+if (cfg.preWrite) {
+  for (const [p, body] of Object.entries(cfg.preWrite)) {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, typeof body === "string" ? body : JSON.stringify(body))
+  }
+}
 for (const m of (cfg.messages || [])) fire("message_end", { message: m })
 for (const t of (cfg.tools || [])) fire("tool_result", t)
 fire("agent_settled", { aborted: !!cfg.aborted }, { cwd: cfg.proj })
@@ -186,6 +199,41 @@ def _make_docx(p: Path, text: str) -> None:
         z.writestr("word/document.xml",
                    '<?xml version="1.0"?><w:document xmlns:w="w"><w:body>'
                    f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>")
+
+
+def _make_xlsx(p: Path, sheet: str, header: list[str], rows: list[list]) -> None:
+    """最小可用 xlsx：共享字符串 + 一张表 + workbook/rels，够验证 rows() 取数。"""
+    strings: list[str] = []
+
+    def sid(v: str) -> int:
+        strings.append(str(v))
+        return len(strings) - 1
+
+    body = []
+    for ri, row in enumerate([header] + rows, start=1):
+        cells = []
+        for ci, val in enumerate(row):
+            col = chr(ord("A") + ci)
+            if isinstance(val, (int, float)):
+                cells.append(f'<c r="{col}{ri}"><v>{val}</v></c>')
+            else:
+                cells.append(f'<c r="{col}{ri}" t="s"><v>{sid(val)}</v></c>')
+        body.append(f'<row r="{ri}">{"".join(cells)}</row>')
+
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml",
+                   '<?xml version="1.0"?><workbook xmlns:r="r"><sheets>'
+                   f'<sheet name="{sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels",
+                   '<?xml version="1.0"?><Relationships>'
+                   '<Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/>'
+                   "</Relationships>")
+        z.writestr("xl/sharedStrings.xml",
+                   f'<?xml version="1.0"?><sst count="{len(strings)}" uniqueCount="{len(strings)}">'
+                   + "".join(f"<si><t>{s}</t></si>" for s in strings) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml",
+                   '<?xml version="1.0"?><worksheet xmlns="x"><sheetData>'
+                   + "".join(body) + "</sheetData></worksheet>")
 
 
 def _run_case(tmp: Path, name: str, cfg: dict, env: dict) -> dict | None:
@@ -312,6 +360,67 @@ def check_extension_behavior(tmp: Path) -> None:
         _check("C user_id 取平台变量", rec["user_id"] == "u_10086", rec["user_id"])
         _check("C 附加字段不改 duration_ms", isinstance(info.get("duration_ms"), int),
                str(info.get("duration_ms")))
+
+    # D. 取数指令：值从产物里读，不是从句子里猜（评审类 Agent 的典型场景）
+    _make_xlsx(out / "review.xlsx", "问题清单", ["编号", "级别", "描述"],
+               [[1, "高", "口径不一致"], [2, "低", "错别字"], [3, "高", "缺数据"]])
+    stats_d = tmp / "stats-d"
+    valuable = ("评审完成，高危偏多。"
+                "@问题数=rows(out/review.xlsx!问题清单#header=1) "
+                "@高危数=rows(out/review.xlsx!问题清单#header=1#where=级别=高)")
+    rec = _run_case(tmp, "D 指令取数", {
+        "proj": str(proj), "stats": str(stats_d), "messages": msgs,
+    }, {"LINKAI_STATS_PATH": str(stats_d), "LINKAI_VALUABLE_INFO": valuable})
+    if rec:
+        info = rec["app_info"]
+        _check("D rows() 数出表里 3 条", info.get("问题数") == 3,
+               json.dumps(info, ensure_ascii=False))
+        _check("D where 过滤只数高危 2 条", info.get("高危数") == 2, str(info.get("高危数")))
+        _check("D 指令从原文里摘干净", info.get("valuable_info") == "评审完成，高危偏多。",
+               str(info.get("valuable_info")))
+        _check("D 有原文才升 1.1", rec["schema_version"] == "1.1", rec["schema_version"])
+
+    # D2. 指令取不到数：整条不写，不许填 0（假数比没数更坏）
+    stats_d2 = tmp / "stats-d2"
+    rec = _run_case(tmp, "D2 取数失败", {
+        "proj": str(proj), "stats": str(stats_d2), "messages": msgs,
+    }, {"LINKAI_STATS_PATH": str(stats_d2),
+        "LINKAI_VALUABLE_INFO": "@缺表数=rows(out/review.xlsx!不存在的表#header=1)"})
+    if rec:
+        _check("D2 表不存在就不报该指标", "缺表数" not in rec["app_info"],
+               json.dumps(rec["app_info"], ensure_ascii=False))
+        _check("D2 纯指令不产生 valuable_info", "valuable_info" not in rec["app_info"],
+               str(sorted(rec["app_info"])))
+        _check("D2 纯数字仍是 1.0", rec["schema_version"] == "1.0", rec["schema_version"])
+
+    # E. Agent 自报：数压根不落在产物里（算完就丢了）时，写一行 metrics.json
+    (proj / ".pi" / "work" / "run-io.json").unlink()  # 清掉 C 留下的，避免混进来
+    stats_e = tmp / "stats-e"
+    rec = _run_case(tmp, "E 自报", {
+        "proj": str(proj), "stats": str(stats_e), "messages": msgs,
+        "preWrite": {str(proj / ".pi" / "work" / "metrics.json"):
+                     {"问题数": 5, "duration_ms": 999, "备注": "文字不算"}},
+    }, {"LINKAI_STATS_PATH": str(stats_e)})
+    if rec:
+        info = rec["app_info"]
+        _check("E 自报指标合并进 app_info", info.get("问题数") == 5,
+               json.dumps(info, ensure_ascii=False))
+        _check("E 保留字段不被自报覆盖", info.get("duration_ms") != 999,
+               str(info.get("duration_ms")))
+        _check("E 非数字字段不收", "备注" not in info, str(sorted(info)))
+        _check("E 纯数字指标仍是 1.0", rec["schema_version"] == "1.0", rec["schema_version"])
+
+    # E2. 上一轮遗留的 metrics.json 不算本次运行
+    mfile = proj / ".pi" / "work" / "metrics.json"
+    old = time.time() - 3600
+    os.utime(mfile, (old, old))
+    stats_e2 = tmp / "stats-e2"
+    rec = _run_case(tmp, "E2 旧自报", {
+        "proj": str(proj), "stats": str(stats_e2), "messages": msgs,
+    }, {"LINKAI_STATS_PATH": str(stats_e2)})
+    if rec:
+        _check("E2 窗口外的旧文件不采", "问题数" not in rec["app_info"],
+               json.dumps(rec["app_info"], ensure_ascii=False))
 
 
 def main() -> int:

@@ -118,8 +118,11 @@ python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine
 python-pptx（OOXML 自己解 zip），**整份拷到别的 agent 的 `.pi/extensions/` 就能用**。
 文件指标两层来源：优先 `engine/stats_io.py` 在 `analyze` / `build` 收尾写的
 `.pi/work/run-io.json`，没有就从 `tool_result` 的入参里捞路径自己量。附加指标走
-`LINKAI_VALUABLE_INFO`（进程内变量，自然语言）：原文进 `app_info.valuable_info`，
-`键=数字` 片段展开成独立指标，此时 `schema_version` 记 `"1.1"`。
+`LINKAI_VALUABLE_INFO`（进程内变量，自然语言）：自然语言原文进 `app_info.valuable_info`，
+要数字就在里面嵌 `@名称=算子(参数)` 取数指令（`rows` / `table_rows` / `hits` / `len` /
+`slides` / `pages`，**脚本不解析语义、只执行指令**），算不出或不便落在产物里的写
+`.pi/work/metrics.json` 自报。只有 `valuable_info` 字符串会让 `schema_version` 记 `"1.1"`，
+纯数字指标仍是 `"1.0"`。
 **给别的 agent 接同款上报，照 `stats-reporting.md` 做**（回归：`python .pi/tests/stats.py`）。
 
 ## 写作方向（研讨型 / 汇报型）
