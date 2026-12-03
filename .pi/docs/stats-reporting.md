@@ -16,12 +16,16 @@
 | 步 | 动作 | 交付物 |
 |---|---|---|
 | 1 | `.pi/agent.json` 备好 `app_id` / `version` / `app_name` | 应用标识（缺失才退回 `LINKAI_APP_*` 环境变量） |
-| 2 | 新建 `.pi/extensions/stats.ts`（附录 A 可直接抄） | 事件钩子 + 字段装配 + 落盘 |
-| 3 | 引擎侧（Python/Node 均可）在产物生成后写 `run-io.json` | `app_info` 的页数/字数（可选，见第 5 节） |
+| 2 | 把 `.pi/extensions/agent-stats-log-collector.ts` **整份拷进**目标项目的 `.pi/extensions/` | 事件钩子 + 字段装配 + 落盘（单文件，零依赖） |
+| 3 | 引擎侧（Python/Node 均可）在产物生成后写 `run-io.json` | `app_info` 的页数/字数（可选，见第 5 节；不写也能从工具调用里推） |
 | 4 | `pi --print "随便说句话"` 跑一轮 | 验证扩展能加载、能落盘 |
 | 5 | 对照第 7 节逐项断言 | 字段、文件名、去重、打断场景 |
 
-**不需要**：新依赖、改 `requirements.txt`、改主流程任何一处。
+**不需要**：新依赖、改 `requirements.txt`、改主流程任何一处、改一行代码。
+
+扩展是**自包含**的：只 import `node:` 内置模块，不引用本项目任何文件，也不依赖
+python-pptx（OOXML 由自己解 zip）。所以拷贝是唯一的分发方式，别在别处再存一份副本
+——两份实现迟早漂移。项目根、落盘目录、应用标识都在运行时自己发现（见第 4 节）。
 
 ---
 
@@ -49,6 +53,7 @@ agent_start          ⏱ 开窗：log_id、started_at、计数器清零   ← �
       ↓
   ┌── turn: LLM 响应 → tool 调用 → tool 结果
   │      message_end(assistant)  ← 累加 usage：call_count / input / output / cacheRead
+  │      tool_result             ← 记文件路径（读=输入 / 写=输出），isError 的跳过
   └── 还有工具调用就继续下一个 turn
       ↓
 agent_end            低层 run 结束 —— ⚠ 后面还可能重试、压缩重跑、处理排队消息
@@ -149,7 +154,9 @@ const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens)
 
 | 项 | 规则 |
 |---|---|
-| 目录 | `LINKAI_STATS_PATH`（平台注入，绝对路径）。未注入时兜底 `ctx.cwd/.pi/work/_linkai/stats`，并 `mkdir -p` |
+| 目录 | `LINKAI_STATS_PATH`（平台注入，绝对路径）。未注入时退 `LINKAI_STATS_ROOT_PATH`，再兜底 `<项目根>/.pi/work/_linkai/stats`，并 `mkdir -p` |
+| 项目根 | 从扩展自身所在目录上溯，第一个「自身含 `.pi` 子目录」的目录。**必须跳过用户主目录**——`~/.pi` 是 pi 的全局安装目录，不跳过会把任意深层 cwd 判成项目根 |
+| 解析时机 | 路径**每次现算，不缓存**：本地打桩（`linkai-locals.ts`）的注入可能晚于本模块求值，模块顶层冻成常量会让注入失效 |
 | 文件名 | `agent-stats-{规范化 app_id}-{YYYYMMDD-HH-mm-ss-SSS}.json` |
 | `app_id` 规范化 | 只留 `[a-z0-9-]`：大写转小写，空格/`/`/`_` 等一律换 `-`。**只影响文件名，字段值写原值** |
 | 文件内 | 一条记录（一个对象），UTF-8、2 空格缩进、末尾换行 |
@@ -160,16 +167,19 @@ const input = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens)
 
 ---
 
-## 5. `app_info` 的文件级指标（可选，但值得做）
+## 5. `app_info` 的文件级指标（可选，但默认采）
 
 规范里除 `duration_ms` 外全可选。**没有就整段不写**——这比填 0 更正确。
 
-推荐做法是**让产生产物的一方上报**，扩展只负责读取合并：
+采集分**两层，谁准用谁**，两段（输入/输出）各自独立判定：
 
-```
-引擎（python/node 都行）          扩展（pi 进程）
-analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 合并进 app_info
-```
+| 层 | 来源 | 什么时候生效 |
+|---|---|---|
+| 1 | 生成方写的 `<项目根>/.pi/work/run-io.json` | 有这一段、且 `at` 落在本轮时间窗 → 用它 |
+| 2 | pi 的 `tool_result` 事件 | 第 1 层没有该段 → 从工具入参里捞路径，自己量 |
+
+第 1 层是本仓库的做法（`engine/stats_io.py` 在 `analyze` / `build` 收尾写入），
+页数由 python-pptx 数，最准。**别的 agent 不用照做**——它有第 2 层兜底。
 
 `run-io.json` 建议结构（两段独立，各自带时间戳，谁写谁不碰对方那段）：
 
@@ -183,11 +193,25 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 扩展在 `agent_settled` 时读它，**只采信 `at` 落在本轮时间窗**（`started_at ≤ at ≤ now`）的段。
 落在窗口外的段属于上一轮，不采（跨轮的输入输出靠第 6 节的 `task_seq` 在消费端归并）。
 
+### 第 2 层的三条启发式（说清楚，免得把数当真理）
+
+1. **只认文档类扩展名**：`docx/doc/pptx/ppt/xlsx/xls/pdf/md/markdown/txt/csv`。
+   不设白名单的话，Agent 逐个 `read` 源码会被算成"输入 40 个文件"。
+2. **只认语义明确的工具名**：`read/view/open/cat/extract` 记输入，
+   `write/edit/create/append/patch/replace/save/insert` 记输出，其余（`bash`/`glob`/`grep`）忽略。
+   认不出就不记——宁可少一个文件，不要凭猜测编。
+3. **跳过工程内部目录**：`.pi/work`、`.pi/engine`、`.pi/docs`、`node_modules`、`.git` 等。
+   放行 `.pi/out`（成品在那儿）。失败的写盘（`isError`）一票否决。
+
+页数/字数由扩展自己解：pptx 数 `ppt/presentation.xml` 的 `<p:sldId>`、字数数各 slide 的 `<a:t>`；
+docx 数 `word/document.xml` 的 `<w:t>`；xlsx 数 `sharedStrings.xml`。pdf 只数页。
+
 三条纪律：
 
-- **页数 / 字数只能有一个口径**。扩展自写 zip 解析、再让引擎算一遍，两套数迟早漂移；谁生产谁统计。
+- **页数 / 字数只能有一个口径**。第 1 层存在时一律不量第二遍，防止两套数漂移。
 - **docx 没有页数**（分页依赖 Word 渲染）。`input_file_pages` 宁可不报，也别用"1500 字一页"估。
 - **`--check` / 部分渲染不算成品**：只写了 3 页的调试图不进 `outputs`，否则"成品"口径就破了。
+- **超过 100 个文件就不报字数**：只量前 N 个再求和会偏小，比不报更误导，此时只报个数。
 
 ---
 
@@ -219,6 +243,9 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 | 扩展能加载 | `pi --print "你好"` | `.pi/work/_linkai/stats/` 下出现 `agent-stats-<app>-<时间>.json` |
 | 字段合规 | 打开 json 对照第 3 节 | 必填齐全；`schema_version` 是字符串；`duration_ms` 是整数 |
 | token 正确 | 与 `/session` 显示的用量比 | 同一数量级；`input+cached` 不被重复扣减 |
+| 文件指标 | 让它读一个 docx、写一个 pptx | 有 `input_file_nums/chars`、`output_file_nums/pages/chars`；源码文件不计数 |
+| 附加指标 | 设 `LINKAI_VALUABLE_INFO="表格数=3"` 跑一轮 | `app_info.valuable_info` 有原文、`表格数=3`、`schema_version="1.1"` |
+| 不带附加指标 | 不设该变量跑一轮 | 记录里没有 `valuable_info`，`schema_version="1.0"` |
 | 失败也报 | 把模型地址改成不可达，跑一轮 | 仍生成文件，`status=failure`，`error` 有摘要 |
 | 打断也报 | 交互模式下发问后按 Esc | `status=cancelled` |
 | 不重复 | 连续两轮 | 恰好两个文件、两个不同 `log_id` |
@@ -227,7 +254,7 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 
 ---
 
-## 8. 七个坑
+## 8. 九个坑
 
 1. **`agent_start` 无条件清零** → 重试丢前面所有 token。判断 `if (run) return`。
 2. **`message_end` 不过滤 role** → user / toolResult 消息也进来，`usage` 是空的，`call_count` 虚高。先判 `role === "assistant"`。
@@ -236,149 +263,69 @@ analyze/build 收尾 ──写──▶ .pi/work/run-io.json ──读──▶ 
 5. **`hasUI` 为 false 就不写** → `--print` / RPC 模式下是 false，但写文件不需要 UI，别加这个守卫。
 6. **把辅助模块放进 `.pi/extensions/xxx/index.ts`** → pi 会把 `*/index.ts` 也当扩展加载，模块被当扩展执行一遍。辅助代码要么单文件内联，要么放 `.pi/extensions/lib/foo.ts`（不带 `index.ts`）。
 7. **统计异常上抛** → handler 抛错会污染运行结果。整个落盘路径包 `try/catch`，失败只记一行日志。
+8. **在 `tool_call` 里记文件路径** → 那次工具可能失败、可能被 Esc 打断，写没写成都会被算成成品。只认 `tool_result`，且 `isError` 一票否决。
+9. **把实现再抄一份进文档** → 文档里的代码不跑测试，改名、修 bug 都不会同步（本文件就吃过这个亏）。实现只有 `.pi/extensions/agent-stats-log-collector.ts` 一处。
 
 ---
 
-## 附录 A：最小可用实现（可直接抄）
+## 9. 附加指标：`LINKAI_VALUABLE_INFO`
 
-> 本仓库落地位置：`.pi/extensions/agent-stats-log-collector.ts`。未做第 5、6 节时可删掉 `readRunIo` / `taskSeq` 两段。
+平台可以在进程内注入一段**自然语言**，说明这次运行还有什么值得记的
+（例如"评审表格数=3，图表数：12，按客户模板做的"）。扩展的处理是**两件事都做**：
 
-```ts
-// @ts-nocheck
-import fs from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import crypto from "node:crypto"
+1. **原文照存**：整段截断到 2000 字，写进 `app_info.valuable_info`（string）。
+2. **能确定就展开成指标**：扫 `键=数字` / `键：数字` 的片段，把数字并进 `app_info`。
 
-var SCHEMA = "1.0"
-
-function uuidv7() {
-  var b = crypto.randomBytes(16), ms = Date.now()
-  b[0] = (ms / 2 ** 40) & 255; b[1] = (ms / 2 ** 32) & 255
-  b[2] = (ms / 2 ** 24) & 255; b[3] = (ms / 2 ** 16) & 255
-  b[4] = (ms / 2 ** 8) & 255;  b[5] = ms & 255
-  b[6] = (b[6] & 0x0f) | 0x70
-  b[8] = (b[8] & 0x3f) | 0x80
-  var h = b.toString("hex")
-  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-")
-}
-
-function bj(d) {                       // 北京时间，不依赖本机时区
-  var t = new Date(d.getTime() + 8 * 3600e3)
-  var p = function (n, w) { return String(n).padStart(w || 2, "0") }
-  return {
-    stamp: t.getUTCFullYear() + "-" + p(t.getUTCMonth() + 1) + "-" + p(t.getUTCDate()) +
-           " " + p(t.getUTCHours()) + ":" + p(t.getUTCMinutes()) + ":" + p(t.getUTCSeconds()),
-    file:  "" + t.getUTCFullYear() + p(t.getUTCMonth() + 1) + p(t.getUTCDate()) +
-           "-" + p(t.getUTCHours()) + "-" + p(t.getUTCMinutes()) + "-" + p(t.getUTCSeconds()) +
-           "-" + p(t.getUTCMilliseconds(), 3),   // 规范：YYYYMMDD-HH-mm-ss-SSS，时间部分带横线
-  }
-}
-
-function appMeta(cwd) {
-  var out = {}
-  try {
-    var j = JSON.parse(fs.readFileSync(path.join(cwd, ".pi", "agent.json"), "utf8"))
-    out = { id: j.app_id, version: j.app_version || j.version, name: j.app_name }
-  } catch (_) {}
-  out.id = out.id || process.env.LINKAI_APP_ID || "unknown"
-  out.version = out.version || process.env.LINKAI_APP_VERSION || "0.0.0"
-  out.name = out.name || process.env.LINKAI_APP_NAME || out.id
-  return out
-}
-
-function statsDir(cwd) {
-  var d = process.env.LINKAI_STATS_PATH || path.join(cwd, ".pi", "work", "_linkai", "stats")
-  fs.mkdirSync(d, { recursive: true })
-  return d
-}
-
-function slug(s) {
-  return String(s || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "agent"
-}
-
-function statusOf(run) {
-  var sr = run.last && run.last.stopReason
-  if (run.aborted || sr === "aborted") return "cancelled"
-  if (!run.last) return "failure"
-  if (sr === "error") {
-    return /timeout|timed\s*out|ETIMEDOUT/i.test(run.last.errorMessage || "") ? "timeout" : "failure"
-  }
-  return "success"
-}
-
-export default function (pi) {
-  var run = null
-
-  pi.on("agent_start", function () {
-    if (run) return                    // 重试沿用同一个 run
-    run = { id: uuidv7(), t0: Date.now(), calls: 0, input: 0, output: 0, cache: 0, last: null, aborted: false }
-  })
-
-  pi.on("message_end", function (e) {
-    if (!run || !e.message || e.message.role !== "assistant") return
-    var u = e.message.usage || {}
-    run.calls += 1
-    run.input += u.input || 0
-    run.output += u.output || 0
-    run.cache += u.cacheRead || 0
-    run.last = e.message
-  })
-
-  pi.on("agent_settled", function (e, ctx) {
-    if (!run) return
-    run.aborted = !!(e && e.aborted)
-    try {
-      var app = appMeta(ctx.cwd)
-      var t = bj(new Date(run.t0))
-      var sr = statusOf(run)
-      var rec = {
-        schema_version: SCHEMA,
-        log_id: run.id,
-        started_at: t.stamp,
-        app_id: app.id,
-        app_version: app.version,
-        app_name: app.name,
-        app_type: "agent",
-        user_id: process.env.LINKAI_USER_NAME || os.userInfo().username,
-        status: sr,
-        llm: {
-          llm_name: run.last ? run.last.provider + "/" + run.last.model : "unknown/unknown",
-          llm_version: run.last ? (run.last.responseModel || run.last.model) : "unknown",
-          call_count: run.calls,
-          input_tokens: run.input,
-          output_tokens: run.output,
-          cached_tokens: run.cache,
-        },
-        app_info: { duration_ms: Date.now() - run.t0 },
-      }
-      if (sr !== "success") {
-        rec.error = String((run.last && run.last.errorMessage) || "run failed").slice(0, 500)
-      }
-      var dir = statsDir(ctx.cwd)
-      var base = "agent-stats-" + slug(app.id) + "-" + t.file
-      var file = path.join(dir, base + ".json"), n = 2
-      while (fs.existsSync(file)) { file = path.join(dir, base + "-" + n + ".json"); n += 1 }
-      fs.writeFileSync(file, JSON.stringify(rec, null, 2) + "\n", "utf8")
-    } catch (err) {
-      console.error("[stats] 写日志失败: " + (err && err.message))
-    }
-    run = null
-  })
-}
 ```
+LINKAI_VALUABLE_INFO="评审表格数=3，图表数：12"
+   ↓
+app_info: { "valuable_info": "评审表格数=3，图表数：12", "评审表格数": 3, "图表数": 12, ... }
+```
+
+几条边界，改代码时别越过去：
+
+- **只认明确赋值**（`=` / `＝` / `:` / `：` 后紧跟数字）。不做分词、不做推断——
+  猜出来的指标消费端会当真，比没有更糟。"评审了 3 个表格"这种句子**不会**被解析。
+- **键保留原样**（允许中文）。ASCII 键更适合直接进数仓，中文键至少不会丢信息；
+  转换是消费端的事，脚本不做音译。
+- **保留字段不许被覆盖**（`duration_ms` / `task_seq` / `*_file_*` / `valuable_info`），
+  撞名一律让位给真实指标。
+- **不设就不写**：变量为空时 `app_info` 里没有 `valuable_info`，记录和 v1.0 逐字节一致。
+- 上限：20 个附加指标、2000 字原文——防一段异常输入把上报撑成事故。
+
+### schema_version 为什么是条件式
+
+规范第五节：**新增可选字段升小版本**。所以带附加字段的记录记 `"1.1"`，
+不带的仍是 `"1.0"`。消费端按主版本路由，1.x 通吃；老记录格式一个字节都不变。
+**⚠ 待平台确认**：`app_info` 在 v1.0 里的定位是"非负整数指标区"，`valuable_info`
+是字符串，属于类型扩展。若消费端严格校验字段类型，整条记录可能入库失败——
+上线前需拿一条 `"1.1"` 样本过一遍入库链路。
+
+---
+
+## 附录 A：实现只有一处
+
+`.pi/extensions/agent-stats-log-collector.ts`，**整份拷走即用**。这里不再放第二份
+"最小实现"：文档里的代码不会跟着跑测试，历史上已经漂移过一次（`LINKAI_USERNAME`
+改名，文档留了半年的旧写法）。要看实现就看文件本身，它有中文注释解释每一处取舍。
+
+回归：`python .pi/tests/stats.py`（静态检查自包含性 + 用 node 真跑一遍事件流，
+断言落盘 JSON 的 token 聚合、文件指标、valuable_info 展开）。
 
 ---
 
 ## 附录 B：接入检查单（复制到新 agent 的 README）
 
 - [ ] `.pi/agent.json` 有 `app_id` / `version` / `app_name`
-- [ ] 扩展只挂 `agent_start` / `message_end` / `agent_settled`，**没有** `turn_end` / `agent_end`
+- [ ] 扩展是**整份拷贝**进来的，没改过、也没在别处再存一份
+- [ ] 扩展只挂 `agent_start` / `message_end` / `tool_result` / `agent_settled`，**没有** `turn_end` / `agent_end`
 - [ ] `agent_start` 有 `if (run) return` 守卫
 - [ ] `message_end` 先判 `role === "assistant"`
+- [ ] 文件路径只从 `tool_result` 取，`isError` 的不算
 - [ ] `input_tokens` 不再减 `cached_tokens`
 - [ ] `status` 覆盖 `success / failure / timeout / cancelled` 四种
 - [ ] 落盘整段 `try/catch`，失败不 notify、不抛
 - [ ] `pi --print "你好"` 能产出文件
 - [ ] 断网 / 改错模型地址跑一轮，仍有 `status=failure` 的记录
 - [ ] 有成品口径需求时，`task_seq` 已接上且两条记录能对上
+- [ ] 需要附加指标时，`LINKAI_VALUABLE_INFO` 已注入且入库链路认 `schema_version="1.1"`

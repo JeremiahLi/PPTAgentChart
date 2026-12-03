@@ -112,8 +112,14 @@ python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine
 每轮运行结束由 `.pi/extensions/agent-stats-log-collector.ts` 向 `LINKAI_STATS_PATH`（本地兜底
 `.pi/work/_linkai/stats/`）落一份 `agent-stats-*.json`，字段契约见
 `.pi/docs/spec/pptagentchart-stats-reporting-guide-v1.0.md`。挂点 `agent_start` →
-`message_end` → `agent_settled`，**不是"出文件之后"**；`app_info` 的页数/字数由
-`engine/stats_io.py` 在 `analyze` / `build` 收尾写 `.pi/work/run-io.json` 供其合并。
+`message_end` → `tool_result` → `agent_settled`，**不是"出文件之后"**。
+
+这个扩展是**自包含单文件**：只 import `node:` 内置模块、不引用本仓库任何代码、不依赖
+python-pptx（OOXML 自己解 zip），**整份拷到别的 agent 的 `.pi/extensions/` 就能用**。
+文件指标两层来源：优先 `engine/stats_io.py` 在 `analyze` / `build` 收尾写的
+`.pi/work/run-io.json`，没有就从 `tool_result` 的入参里捞路径自己量。附加指标走
+`LINKAI_VALUABLE_INFO`（进程内变量，自然语言）：原文进 `app_info.valuable_info`，
+`键=数字` 片段展开成独立指标，此时 `schema_version` 记 `"1.1"`。
 **给别的 agent 接同款上报，照 `stats-reporting.md` 做**（回归：`python .pi/tests/stats.py`）。
 
 ## 写作方向（研讨型 / 汇报型）
