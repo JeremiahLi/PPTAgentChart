@@ -36,7 +36,7 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 | 亮一点 / 宣讲 / 培训 / 对外交流 | | `bright` | |
 | 绿色 / 战略 / 能源 / 可持续 | | `forest` | |
 | 科技感 / 产品方案 / 技术平台 | | `violet-tech` | |
-| 仔细点 / 要评审 / 别出错 / 大纲过目 | | | `slow` |
+| 仔细点 / 要评审 / 别出错 | | | `slow` |
 
 欢迎面板编号与词语同权：1/2 = seminar/briefing，3–7 = 五套风格（3 是默认藏青），8/9 = slow/fast（9 是默认）。没报的维度仍用默认值。
 
@@ -48,8 +48,8 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 
 | | 快 `fast`（默认） | 慢 `slow` |
 |---|---|---|
-| 打断用户 | 不打断 | 只在评审大纲时一次 |
-| 大纲给用户过目 | 不要，直接写页出成品 | 要。页数 / 拆分 / 换类型并进这一次问完 |
+| 打断用户 | 不打断 | 不打断 |
+| 大纲给用户过目 | 不要，直接写页出成品 | 不要，直接写页出成品 |
 | 覆盖度 `--source` | 必跑 | 同样跑 |
 | warning | 同类折成一条，不要求归零 | 逐条归零（`RESULT ok=false, reason=warnings_not_zero`） |
 | 回炉 | ≤1 轮，只改 error | ≤3 轮，按报告自己改，不问用户 |
@@ -57,7 +57,7 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 
 不做骨架预览（`--from-outline` 再渲一版给自己看）。页序以 `outline.json` 为准。
 
-页数超限（研讨 50 / 汇报 30，见 yaml 的 `askAbove`）只在慢档并进大纲那一次问完。快档不打断，按资料量写完。出图后不要再开一轮问答。
+页数超限（研讨 50 / 汇报 30，见 yaml 的 `askAbove`）两档都只出提醒，不打断，按资料量写完。出图后不要再开一轮问答。
 
 ## 流程
 
@@ -73,14 +73,14 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 python .pi/cli.py analyze <源文件.docx|.md> --title "主题"
 # 补当前任务目录里 analysis.md 的「核心结论 / 缺口」两列（在现文件上小步 edit）
 python .pi/cli.py outline --title "主题" --brief seminar
-# 快档不要停。慢档才把大纲给用户过目，通过后再往下
+# 两档都不要停，直接往下
 python .pi/cli.py budget
 # 写当前任务目录里 slides/NN-batch.json（一个文件 5-8 页）
 python .pi/cli.py build -o .pi/out/主题.pptx \
     --brief seminar --style style-harness --speed fast
 ```
 
-`--speed fast` 不能省。引擎没收到这个参数时按慢档处理（大纲过目、warning 归零）。
+`--speed fast` 不能省。引擎没收到这个参数时按慢档处理（warning 归零）。两档都不审大纲。
 
 `.docx` 的去修订和抽图由 `analyze` 做完，不要自己解析，也不要另跑 `docx_in`。EMF/WMF 用 `figure` 原样嵌入，规则在 `ppt-common`。
 
@@ -97,7 +97,7 @@ python .pi/cli.py build -o .pi/out/主题.pptx \
 
 `outline.json` 里每页有版式、标题、以及模块怎么合并的记录。标题是判断句，并能在分析表某一行找到依据。
 
-快档不要在这里停，直接跑 budget。慢档停一次给用户看，问完一路做到交付，中间不再问。同一份文档没变、要复用上次大纲时，才用 `plan --check-cache`（单步调试，不是主路径）。
+两档都不要在这里停，直接跑 budget，一路做到交付，中间不再问。同一份文档没变、要复用上次大纲时，才用 `plan --check-cache`（单步调试，不是主路径）。
 
 ### 3. 预算，然后按批写页
 

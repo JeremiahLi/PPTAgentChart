@@ -477,12 +477,16 @@ def main() -> int:
     _check("statement.body 700 字过 schema",
            len([x for x in validate_dict(st7).slides
                 if x.slide_type == "statement"][0].body) == 700)
-    st_over = _mutate("statement", lambda s: s.__setitem__("body", "甲" * 701))
+    st_slack = _mutate("statement", lambda s: s.__setitem__("body", "甲" * 703))
+    _check("statement.body 703 字仍放行（上限再加 3 个字）",
+           len([x for x in validate_dict(st_slack).slides
+                if x.slide_type == "statement"][0].body) == 703)
+    st_over = _mutate("statement", lambda s: s.__setitem__("body", "甲" * 704))
     try:
         validate_dict(st_over)
-        _check("statement.body 701 字被 schema 拒绝", False, "没拦住")
+        _check("statement.body 704 字被 schema 拒绝", False, "没拦住")
     except ValidationError:
-        _check("statement.body 701 字被 schema 拒绝", True)
+        _check("statement.body 704 字被 schema 拒绝", True)
     big_lay = _mutate("layered_stack", lambda s: s.__setitem__(
         "layers", (s["layers"] * 5)[:13]))
     try:
@@ -782,10 +786,10 @@ def main() -> int:
            _rejects(TimelineSlide, {"slide_type": "timeline", "title": "测试时间轴标题",
                                     "milestones": [{"label": f"节点{i}", "desc": _long[:120]}
                                                    for i in range(12)]}))
-    _check("4 组 × 6 条 × 58 字被拦（key_groups 每格只有 ~37 字）",
+    _check("4 组 × 6 条 × 120 字被拦（9pt 仍放不下）",
            _rejects(KeyGroupsSlide, {"slide_type": "key_groups", "title": "测试分组页标题",
                                      "groups": [{"title": f"组{i}",
-                                                 "points": [_long[:58]] * 6}
+                                                 "points": [_long[:120]] * 6}
                                                 for i in range(4)]}))
     _check("5 步环形 × 80 字被拦（节点固定 1.72in 宽），12 步线性 49 字放行",
            _rejects(FlowSlide, {"slide_type": "flow", "title": "测试流程页标题",

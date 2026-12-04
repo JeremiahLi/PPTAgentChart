@@ -16,6 +16,10 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 # ---------- 通用字段 ----------
 Str = str
 
+# 静态 max_length 是写作目标用的上限。校验再放行 3 个字，避免多一两个字整批打回。
+# 这 3 个字不加进预算目标（见 plan/budgets.py 的 _len_bounds）。
+MAX_SLACK = 3
+
 # 底部页脚条的字数上限：页脚条压扁成 0.36in（单行）且右端避开右下角单位水印后，
 # 一行只放得下这么多字（渲染器还会从 11pt 降到 9pt 来兜）。写不下就并进 summary。
 FOOTER_NOTE_MAX = 64
@@ -135,9 +139,10 @@ class StatementSlide(BaseModel):
     slide_type: Literal["statement"]
     title: Str = Field(..., min_length=8, max_length=32, description="判断句标题")
     summary: Optional[Str] = Field(None, max_length=240, description="标题下的总结陈述段")
-    body: Str = Field(..., min_length=80, max_length=700,
-                      description="正文，150-700 字（**上限按几何容量给足**：8.46in 宽 × "
-                                  "4.77in 高的正文区，降到 10pt 能装 1000+ 字，"
+    body: Str = Field(..., min_length=8, max_length=700,
+                      description="正文，写作目标 150-700 字（略短不再整批拒稿）。"
+                                  "**上限按几何容量给足**：8.46in 宽 × "
+                                  "4.77in 高的正文区，降到 9pt 能装 1000+ 字，"
                                   "700 是留出可读余量的值）。高亮卡与支撑论据在右栏。"
                                   "**用换行指定卡片边界（最多 3 张卡）**：每张卡的"
                                   "**首句（≤16 字）会自动提为卡头标题行**（加粗染色的组标题，"
@@ -158,7 +163,7 @@ class StatementSlide(BaseModel):
         _bw, _bh = L.statement_body_box(self)
         _cap_hint([self], "body", _bw, _bh,
                   "statement 的 body（正文卡）",
-                  hint="正文从 12.5pt 逐档降到 10pt 仍放不下：把机制细节拆到相邻页，"
+                  hint="正文从 12.5pt 逐档降到 9pt 仍放不下：把机制细节拆到相邻页，"
                        "或用 `**短语**：正文` 分小节（条目式比整段更省高度）。",
                   steps=L.STATEMENT_STEPS)
         if self.highlight and self.highlight.desc:
@@ -195,7 +200,7 @@ class CompareColumn(BaseModel):
     tag: Str = Field(..., min_length=2, max_length=14, description="核心机制短语")
     desc: Str = Field(..., min_length=20, max_length=220,
                       description="每栏描述；3 栏时每栏可写约 200 字，4 栏时约 120 字"
-                                  "（渲染器自动降档到 10pt，qc 报实际容量）")
+                                  "（渲染器自动降档到 9pt，qc 报实际容量）")
     points: list[Str] = Field(default_factory=list, min_length=0, max_length=4,
                               description="特征要点，0-4 条，每条 ≤14 字")
     metaphor: Str = Field(..., min_length=4, max_length=30, description="生活化比喻")
@@ -263,7 +268,7 @@ class NumberedCard(BaseModel):
                       description="卡片主内容。几何容量随张数变化：4 张卡（2 列）每卡"
                                   "可写到约 240 字，5-6 张卡（3 列）约 85 字，"
                                   "7-8 张卡（4 列）约 90 字 —— 以 --qc 报的「约 X 字」"
-                                  "为准（渲染器会自动降档到 10pt）")
+                                  "为准（渲染器会自动降档到 9pt）")
     icon: Optional[Str] = Field(None, max_length=32,
                                 description="图标：Tabler 图标名或中文语义名（齿轮/数据/安全/循环…），见 iconlib.ALIASES")
 
@@ -948,6 +953,42 @@ def _check_row_widths(slide):
                 raise ValueError(
                     f"chart.detail_rows 第 {i + 1} 行有 {len(row)} 列，"
                     f"detail_headers 是 {len(slide.detail_headers)} 列，必须一致")
+
+
+def _anno_is_str(ann) -> bool:
+    if ann is str:
+        return True
+    args = [a for a in getattr(ann, "__args__", ()) if a is not type(None)]
+    return args == [str]
+
+
+def _relax_string_max() -> None:
+    """字符串上限放行多 3 个字。列表的项数上限不动。只执行一次。"""
+    from annotated_types import MaxLen
+
+    if getattr(_relax_string_max, "done", False):
+        return
+    models = [c for c in BaseModel.__subclasses__() if c.__module__ == __name__]
+    for model in models:
+        for fi in model.model_fields.values():
+            if not _anno_is_str(fi.annotation):
+                continue
+            meta = []
+            bumped = False
+            for item in fi.metadata:
+                if isinstance(item, MaxLen) and not bumped:
+                    meta.append(MaxLen(item.max_length + MAX_SLACK))
+                    bumped = True
+                else:
+                    meta.append(item)
+            if bumped:
+                fi.metadata = meta
+    for model in sorted(models, key=lambda m: m.__name__ == "Deck"):
+        model.model_rebuild(force=True)
+    _relax_string_max.done = True
+
+
+_relax_string_max()
 
 
 def load_deck(path: str) -> Deck:

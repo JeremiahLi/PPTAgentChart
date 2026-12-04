@@ -117,7 +117,9 @@ def main() -> int:
            not any("偏多" in m for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
     r = qc.check(validate_dict(_deck("briefing", 35)))
-    _check("35 页报「该先问用户」", any("先问用户" in m for m in _messages(r, "brief")),
+    _check("35 页只提醒、不要求问用户",
+           any("超过提醒线" in m for m in _messages(r, "brief"))
+           and not any("先问用户" in m for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
 
     print("== 2. 汇报型：每页支撑论据 > 3 条（图表 insights 不受此限）==")
@@ -143,7 +145,9 @@ def main() -> int:
     _check("40 页不报「偏多」", not any("偏多" in m for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
     r = qc.check(validate_dict(_deck("seminar", 51, "table")))
-    _check("51 页报「该先问用户」", any("先问用户" in m for m in _messages(r, "brief")),
+    _check("51 页只提醒、不要求问用户",
+           any("超过提醒线" in m for m in _messages(r, "brief"))
+           and not any("先问用户" in m for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
 
     print("== 5. 研讨型：每页要有图表表格 ==")
@@ -251,8 +255,8 @@ def main() -> int:
         _check(f"{n} 慢档要求 warning 归零、快档不要求",
                slow["requireZeroWarnings"] and not fast["requireZeroWarnings"],
                f"{slow} / {fast}")
-        _check(f"{n} 慢档评审大纲，两档都不做骨架预览",
-               slow["reviewOutline"] and not slow["skeletonPreview"]
+        _check(f"{n} 两档都不评审大纲、都不做骨架预览",
+               not slow["reviewOutline"] and not slow["skeletonPreview"]
                and not fast["reviewOutline"] and not fast["skeletonPreview"],
                f"{slow} / {fast}")
         _check(f"{n} 慢档自动带备注、快档不带",
@@ -275,10 +279,11 @@ def main() -> int:
            briefs.speed_of(None, "slow")["requireZeroWarnings"] is True,
            str(briefs.speed_of(None, "slow")))
 
-    # 慢档只在评审大纲时打断用户一次：超页数的取舍也要并进那一次，不能出图后再开一轮
+    # 两档都不审大纲：超页数只提醒，不许为了压页数删研讨型的内容
     r_ask = qc.check(validate_dict(_deck("seminar", 51, "table")))
-    _check("超页数：点名要并进大纲评审那一次问完",
-           any("大纲评审" in m for m in _messages(r_ask, "brief")),
+    _check("超页数：不要求审大纲",
+           any("不打断" in m for m in _messages(r_ask, "brief"))
+           and not any("大纲评审" in m for m in _messages(r_ask, "brief")),
            str(_messages(r_ask, "brief")))
     _check("超页数：仍不许靠删内容达标",
            any("不许删内容" in m or "删掉" in m for m in _messages(r_ask, "brief")),
@@ -290,9 +295,13 @@ def main() -> int:
            str(fast_msgs))
     _check("快档研讨型超页数仍不许删内容",
            any("不许删内容" in m for m in fast_msgs), str(fast_msgs))
+    _check("快档 warning 标明不必再生成",
+           fast_msgs and all(m.startswith("可交付，不必为它再生成。") for m in fast_msgs),
+           str(fast_msgs)[:180])
     brief_slow = _messages(qc.check(validate_dict(_deck("briefing", 31, "statement"))), "brief")
-    _check("汇报型超页数并进大纲评审",
-           any("大纲评审" in m for m in brief_slow), str(brief_slow))
+    _check("汇报型超页数不审大纲",
+           any("不打断" in m for m in brief_slow) and not any("大纲评审" in m for m in brief_slow),
+           str(brief_slow))
     _check("汇报型超页数不写不许删内容",
            brief_slow and all("不许删内容" not in m for m in brief_slow), str(brief_slow))
     _check("汇报型超页数允许抽象",
@@ -302,6 +311,35 @@ def main() -> int:
     _check("快档汇报型超页数不打断",
            any("不打断" in m for m in brief_fast) and not any("大纲评审" in m for m in brief_fast),
            str(brief_fast))
+
+    print("== 13. 略短、多 3 个字，都不整批打回 ==")
+
+    def _err(data):
+        try:
+            validate_dict(data)
+            return ""
+        except Exception as e:
+            return str(e)
+
+    short = _deck("seminar", 1, "statement")
+    short["slides"][2]["body"] = "这是偏短的正文。"
+    short_err = _err(short)
+    _check("正文略短仍过 schema", short_err == "", short_err[:200])
+    if short_err == "":
+        short_rep = qc.check(validate_dict(short))
+        _check("不足 30 字不挡渲染",
+               not any(e.get("field") == "summary/body" for e in short_rep["errors"]),
+               str(short_rep["errors"])[:200])
+        _check("不足 30 字仍提醒",
+               any("不足 30" in w["message"] for w in short_rep["warnings"]),
+               str(_messages(short_rep, "summary/body"))[:160])
+    cover_ok = {"title": "测试", "slides": [{"slide_type": "cover", "title": "标" * 27}]}
+    cover_bad = {"title": "测试", "slides": [{"slide_type": "cover", "title": "标" * 28}]}
+    _check("标题多 3 个字放行", _err(cover_ok) == "", _err(cover_ok)[:200])
+    _check("标题多 4 个字仍拒绝", _err(cover_bad) != "", "应失败")
+    from engine.plan.budgets import _static_cap
+    _check("写作目标不含这 3 个字", _static_cap("statement", "body") == 700,
+           str(_static_cap("statement", "body")))
 
     print()
     if _failures:

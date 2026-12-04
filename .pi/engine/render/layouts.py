@@ -780,7 +780,7 @@ def render_compare_3col(slide, m):
     desc_w, desc_avail, _used = compare_desc_box(
         m.summary, max((len(c.points[:4]) for c in m.columns), default=0), False,
         n_cols=n_cols)
-    # 从大到小挑字号档：三栏都放得下就用大档，放不下自己降（最低 10pt）；
+    # 从大到小挑字号档：三栏都放得下就用大档，放不下自己降（最低 9pt）；
     # 口径走 `card_text_h`（描述里的小节标题会另起一行）
     size_pt, spacing = pick_step(
         lambda sz, sp: max(card_text_h(c.desc, desc_w, sz, sp) for c in m.columns),
@@ -852,7 +852,7 @@ def render_numbered_cards(slide, m):
     g = numbered_geom(m)
     draw_aux(slide, getattr(m, "callout", None) or [], g["fr"])
     cw, ch, gap, cols = g["cw"], g["ch"], g["gap"], g["cols"]
-    # 描述框 = 卡片余下高度；从大到小挑字号档（放不下自己降，最低 10pt）。
+    # 描述框 = 卡片余下高度；从大到小挑字号档（放不下自己降，最低 9pt）。
     # 口径走 `card_text_h`：描述里的小节标题（`**小节**：`）会另起一行，必须算进去。
     size_pt, spacing = fit_size(
         [c.desc for c in m.cards], g["desc_w"], g["desc_h"],
@@ -1110,7 +1110,7 @@ def _render_flow_linear(slide, m, y):
     draw_aux(slide, getattr(m, "callout", None) or [], g["fr"])
     n, gap, arrow_w = g["n"], g["gap"], g["arrow_w"]
     bw, bh, by, per = g["bw"], g["bh"], g["by"], g["per"]
-    # 步骤描述放在「编号 + 图标 + 标签」之下，从大到小挑档（最低 10pt）
+    # 步骤描述放在「编号 + 图标 + 标签」之下，从大到小挑档（最低 9pt）
     _desc_w = g["desc_w"]
     size_pt, spacing = fit_size([st.desc for st in m.steps], _desc_w, g["desc_h"])
     for i, st in enumerate(m.steps):

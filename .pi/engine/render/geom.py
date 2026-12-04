@@ -887,15 +887,16 @@ HIER_MIN_W = 12.50
 # ---------------- 正文自适应档位（全局降档序列） ----------------
 #
 # 这里是"把适配责任从 LLM 手里拿回渲染器"的落点：
-# 内容放不下时**渲染器自己降档**（最低 10pt），而不是让 LLM 删字改短 ——
+# 内容放不下时**渲染器自己降档**（最低 9pt），而不是让 LLM 删字改短 ——
 # 过去 6 类版式的描述溢出都是 error（阻止渲染），LLM 的理性策略就是写保守，
 # 于是"过度精简"成了机制性结果，不是模型偷懒。
-FIT_STEPS = ((11.5, 1.30), (11.0, 1.24), (10.5, 1.18), (10.0, 1.12))
+# 9pt 仍在画布内就放行：容量按这一档算，差一档字号不再整批打回。
+FIT_STEPS = ((11.5, 1.30), (11.0, 1.24), (10.5, 1.18), (10.0, 1.12), (9.0, 1.08))
 
 
-# 结论页正文区更宽更高，允许往上走到 12.5pt（读起来更舒服），往下仍能降到 10pt
+# 结论页正文区更宽更高，允许往上走到 12.5pt（读起来更舒服），往下仍能降到 9pt
 STATEMENT_STEPS = ((12.5, 1.35), (12.0, 1.30), (11.5, 1.30), (11.0, 1.24),
-                   (10.5, 1.18), (10.0, 1.12))
+                   (10.5, 1.18), (10.0, 1.12), (9.0, 1.08))
 
 
 _STATEMENT_STEPS = STATEMENT_STEPS      # 兼容旧引用（statement 一直用它挑档）
@@ -1312,13 +1313,13 @@ PANEL_TBL_CELL = 9.5     # 模块内迷你表单元格字号
 # 模块内要点：起点与全局一致；空间真的不够时继续降（模块框里空间最紧）。
 # **低于 PANEL_PT_SIZE 说明这一模块的内容已经超框**（渲染器只能压缩才画得进去），
 # `panel_slack` 会把这件事报给 --qc，让作者去删要点/减行，而不是让框被撑破。
-PANEL_PT_STEPS = FIT_STEPS + ((9.5, 1.24), (9.0, 1.18), (8.5, 1.12), (8.0, 1.08))
+PANEL_PT_STEPS = FIT_STEPS + ((8.5, 1.12), (8.0, 1.08))
 
 
 PANEL_PT_SIZE = 11.0        # 要点"正常"字号；低于它 = 被压缩过
 
 
-PANEL_PT_FLOOR = 9.5        # 要点可读下限：渲染可以再往下压，但 qc 会点名（该删内容了）
+PANEL_PT_FLOOR = 9.0        # 要点可读下限：9pt 仍可交付；再往下压 qc 才点名
 
 
 PANEL_TBL_ROW_MIN = 0.16    # 迷你表最矮行高（再矮字会压线，此时由 qc 点名删行）
@@ -1702,7 +1703,7 @@ MATRIX_BOTTOM_PAD = 0.10
 
 
 # 矩阵格子最窄（4 行 × 4 列时约 2.2in），正文比其它版式多给两档
-MATRIX_STEPS = FIT_STEPS + ((9.5, 1.18), (9.0, 1.12))
+MATRIX_STEPS = FIT_STEPS
 
 
 def matrix_geom(m):
@@ -1961,7 +1962,7 @@ def callout_height(notes, width: float = 12.23) -> float:
 
 # 表格单元格的降档序列：比正文多给两档（9.5 / 9.0 / 8.5）——
 # 行数多的表只有字号继续往下走，行高才装得下文字；否则 PowerPoint 会把行撑高。
-TABLE_CELL_STEPS = FIT_STEPS + ((9.5, 1.18), (9.0, 1.14), (8.5, 1.10))
+TABLE_CELL_STEPS = FIT_STEPS + ((8.5, 1.10),)
 
 
 CELL_V_PAD = 0.06        # 单元格上下内边距合计（渲染里显式设 0.02+0.02，再留 0.02 余量）
@@ -2164,7 +2165,7 @@ def chars_fit(width_in: float, height_in: float, size_pt: float,
     return max(0, chars_per_line(width_in, size_pt) * lines)
 
 
-CAP_MIN_SIZE = FIT_STEPS[-1][0]        # 最小正文档（10pt）——容量核对按它算
+CAP_MIN_SIZE = FIT_STEPS[-1][0]        # 最小正文档（9pt）——容量核对按它算
 
 
 def cap_chars(width: float, height: float, steps: tuple | None = None) -> int:

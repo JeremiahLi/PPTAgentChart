@@ -413,18 +413,18 @@ FONT_SIZES = {
     "card_title": 15,     # 卡片标题
     "card_tag": 12,
     "body": 12.5,         # 正文
-    "card_body": 11.5,    # 卡片内正文（起始档；放不下由 layouts 逐档降到 10.0）
+    "card_body": 11.5,    # 卡片内正文（起始档；放不下由 layouts 逐档降到 9.0）
     "card_body_mid": 10.5,   # 中间档（供布局按内容挑档）
-    "card_body_min": 10.0,   # 最小档：研讨型"看图说话"材料的正文下限
+    "card_body_min": 9.0,    # 最小档：9pt 仍在画布内就放行
     "footer": 11,
     "toc_no": 20,
     "toc_text": 15,
     "toc_title": 26,      # 目录页大标题（比内容页标题 23 大一档，作为隔页）
     "toc_en": 12,         # 标题下 CONTENTS 小字
     "table_header": 12.5,
-    "table_cell": 11.5,      # 起始档（放不下逐档降到 10.0）
+    "table_cell": 11.5,      # 起始档（放不下逐档降到 9.0，表体还可到 8.5）
     "table_cell_mid": 10.5,
-    "table_cell_min": 10.0,
+    "table_cell_min": 9.0,
     "step_label": 13,
     "step_desc": 11,
     # 视觉层级约束（schema 层强制）

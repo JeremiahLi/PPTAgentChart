@@ -54,7 +54,7 @@ def writing_of(name: str) -> str:
 # `speed:` 段、或只覆盖了其中几个键时，缺的键从这里补。
 DEFAULT_SPEED = "slow"
 _SPEED_FALLBACK = {
-    "slow": {"reviewOutline": True, "skeletonPreview": False,
+    "slow": {"reviewOutline": False, "skeletonPreview": False,
              "requireZeroWarnings": True, "maxRefineRounds": 3, "notes": True},
     "fast": {"reviewOutline": False, "skeletonPreview": False,
              "requireZeroWarnings": False, "maxRefineRounds": 1, "notes": False},
@@ -65,7 +65,7 @@ def speed_of(name: str | None, speed: str = DEFAULT_SPEED) -> dict:
     """方向在该速度档下的流程约定。
 
     `requireZeroWarnings` 由 `build.py` 消费（决定慢档是否要求 warning 归零），
-    其余给 Agent 读（大纲给不给用户过目、回炉几轮）。`skeletonPreview` 两档都是
+    其余给 Agent 读（回炉几轮）。两档都不把大纲交给用户审。`skeletonPreview` 两档都是
     false：不再为了钉页序多渲一版。方向名不存在时回退默认值。
     """
     base = dict(_SPEED_FALLBACK.get(speed, _SPEED_FALLBACK[DEFAULT_SPEED]))

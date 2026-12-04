@@ -115,10 +115,11 @@ hierarchy node.desc **20+**。阈值集中在 `.pi/engine/qc/qc.py` 的 `_*_DESC
 ## 13. "放不下"从 error 改成"渲染器自己降档"
 
 旧实现里 6 类版式的几何溢出都是 **error（阻止渲染）**，LLM 的理性策略就是写短 ——
-这是"过度精简"的机制性根因。现在渲染器按 `FIT_STEPS` 自己降档（最低 10pt），
+这是"过度精简"的机制性根因。现在渲染器按 `FIT_STEPS` 自己降档（最低 9pt），
 `qc._cap_note` 只在"降到最小档仍放不下"时出 warning，并把降到几 pt 记进
-`stats.downshifted`；error 只剩「内容不足 30 字」「正文碎片化」「方向名写错」
-「`figure` 的图找不到」四种（最后一种是唯一"产物会空"类，见第 23 条）。
+`stats.downshifted`；error 只剩「正文碎片化」「方向名写错」
+「`figure` 的图找不到」（最后一种是唯一"产物会空"类，见第 23 条）。
+不足 30 字只出 warning，不拦渲染。
 **改渲染/质检时别把 error 加回来。**
 
 ## 14. 卡片标题即重点（判断句）
@@ -403,7 +404,7 @@ hierarchy node.desc **20+**。阈值集中在 `.pi/engine/qc/qc.py` 的 `_*_DESC
 
 一份"现行口径"摘要（不是坑，是常量与标准的当前位置；改密度/改阈值时对着它改）。
 
-**容量不再是写死的常数**：渲染器会按内容逐档降字号（`FIT_STEPS` 11.5→10pt，
+**容量不再是写死的常数**：渲染器会按内容逐档降字号（`FIT_STEPS` 11.5→9pt，
 层级图 `HIER_STEPS` 9.5→8.5），所以"能写多少字"由 `layouts` 的几何函数算出来，
 `--qc` 直接报「约 X 字」。改密度时**别再来回改一堆魔法数字**，改几何就行。
 
@@ -425,7 +426,7 @@ flow 每步 desc ≥16、hierarchy node.desc ≥20、panel_2col 每模块 summar
 
 **容器是硬的（第 21/22 条）**：`BODY_BOTTOM=6.80` 之下不许有内容；`panel_2col` 的模块里
 `head_h + row_h×n ≡ tbl_h`、表**底部锚定**；表格页 `total_h ≤ avail` 且
-`body_h ≥ table_row_need(cell_size)`。可读下限：`PANEL_PT_FLOOR=9.5pt`、
+`body_h ≥ table_row_need(cell_size)`。可读下限：`PANEL_PT_FLOOR=9pt`、
 `PANEL_TBL_ROW_MIN=0.16in`、`TABLE_CELL_STEPS` 最低 8.5pt —— 低于这些 `--qc` 会点名，
 处理方式是**删条目/并页**，不是继续压字号。
 

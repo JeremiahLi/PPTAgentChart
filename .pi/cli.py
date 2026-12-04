@@ -829,7 +829,7 @@ def cmd_outline(a) -> int:
 
     record("outline", {"analysis": ART_ANALYSIS}, [ART_OUTLINE], elapsed,
            {"title": a.title, "brief": a.brief})
-    print(f"✓ {ART_OUTLINE} 已就绪——快档直接跑 budget；慢档先把大纲给用户看一次")
+    print(f"✓ {ART_OUTLINE} 已就绪——两档都不要停，直接跑 budget")
     emit(True, "outline", artifacts=[ART_OUTLINE], warnings=warns,
          next={"stage": "budget", "cmd": next_cmd("budget")}, elapsed=round(elapsed, 2))
     return 0

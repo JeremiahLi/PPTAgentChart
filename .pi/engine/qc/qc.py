@@ -513,7 +513,7 @@ def _cap_note(slide_no, s, field, label, n_chars: int, width: float, height: flo
               warnings, down: list, steps: tuple | None = None) -> int:
     """按全局降档序列核对一段文字的容量（**只出 warning，不拦渲染**）。
 
-    适配是渲染器的事：它会把字号降到放得下（最低 10pt）。所以这里只在
+    适配是渲染器的事：它会把字号降到放得下（最低 9pt）。所以这里只在
     "降到最小档仍放不下" 时点名；没超容量但落了档的页面记进 `down`（供人工抽检，
     不刷 warning）。返回最小档容量（字数）。
     """
@@ -632,22 +632,15 @@ def _check_icons(slide_no, s, warnings):
             f"或 .pi/assets/icons/aliases.json 里已登记的中文别名"))
 
 
-def _ask_above_message(label: str, ask: int, n: int, speed: str, brief_name: str) -> str:
-    """超提醒线时告诉模型下一步。快档不打断；能不能删内容看方向，不看速度。"""
-    head = f"「{label}」超过提醒线 {ask} 页（当前 {n} 页）。"
-    if speed == "fast":
-        pace = "快档不打断，按资料量写完，出图后不要再问用户。"
-    elif brief_name == "briefing":
-        pace = ("慢档先问用户，把「只讲某几章、拆成多份、或转研讨型」并进大纲评审那一次问完，"
-                "出图后不再另开一轮问答。")
-    else:
-        pace = ("慢档先问用户，把「只讲某几章、拆成多份、或转汇报型」并进大纲评审那一次问完，"
-                "出图后不再另开一轮问答。")
+def _ask_above_message(label: str, ask: int, n: int, brief_name: str) -> str:
+    """超提醒线只是提醒。两档都不停下来问用户。能不能删内容看方向。"""
+    head = (f"「{label}」超过提醒线 {ask} 页（当前 {n} 页）。"
+            f"两档都不打断，按资料量写完，不要停下来问用户。")
     if brief_name == "briefing":
         keep = "可以总结、可以抽象，不要为了把页数压回去而砍掉主张。"
     else:
         keep = "无论怎么选，都不许删内容。"
-    return head + pace + keep
+    return head + keep
 
 
 def _brief_checks(deck, errors, warnings, source_path: str | None = None,
@@ -684,7 +677,7 @@ def _brief_checks(deck, errors, warnings, source_path: str | None = None,
     ask = c.get("askAbove")
     if ask and n > ask:
         warnings.append(_item("-", "deck", "brief",
-                              _ask_above_message(label, ask, n, speed, name)))
+                              _ask_above_message(label, ask, n, name)))
 
     # 输入覆盖度：研讨型要求"交稿前核对一遍输入有没有被丢"，那就不能让它变成可选项
     if c.get("requireSource") and not source_path:
@@ -1037,7 +1030,7 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
         _check_block_titles(i, s, warnings)
         if isinstance(s, StatementSlide):
             total_chars += len(s.body)
-            # 正文从 12.5pt 往下逐档降到 10pt；超了**不拦渲染**，
+            # 正文从 12.5pt 往下逐档降到 9pt；超了**不拦渲染**，
             # 只有降到最小档仍放不下才点名 —— 写满必须比写短更安全。
             _bw, _bh = statement_body_box(s)
             _cap_note(i, s, "body", "正文", len(s.body), _bw, _bh, warnings, down,
@@ -1198,7 +1191,7 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
             chart_pages += 1
         elif isinstance(s, TableSlide):
             # 单元格过长按**列宽容量**判断；字号越小每行装字越多，
-            # 所以按最小字号档（10pt）算容量 —— 渲染器会自己降档去塞。
+            # 所以按最小字号档（9pt）算容量 —— 渲染器会自己降档去塞。
             _w = col_widths(s.headers, s.rows, 12.23)
             for r, row in enumerate(s.rows):
                 for c, val in enumerate(row):
@@ -1325,8 +1318,8 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
                                       "40~80 字 / 2~3 句的结论"))
             body = getattr(s, "body", None) or summary
             if body and len(body) < 30:
-                errors.append(_item(i, s.slide_type, "summary/body",
-                                    "导语/正文不足 30 字，信息密度不达标"))
+                warnings.append(_item(i, s.slide_type, "summary/body",
+                                      "导语/正文不足 30 字，页面偏空。不挡渲染。"))
             # 加粗要精炼：summary 里的重点只标关键词
             _check_emphasis(i, s.slide_type, "summary", summary or "", warnings)
             # 结论段硬指标：40~80 字 / 2~3 句 / 禁坐标词 / 禁填充语 / 不复述标题
@@ -1368,9 +1361,14 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
     stats["warning_groups"] = _g
     if len(warnings) >= 8:
         top = "、".join(f"{k}×{v}" for k, v in list(_g.items())[:4])
-        stats["digest"] = (
-            f"共 {len(warnings)} 条 warning，集中在：{top} —— 同类是同一种改法，"
-            f"**一轮把这几个类型一起改完**再重跑，不要一页一页来回")
+        if speed_name == "fast":
+            stats["digest"] = (
+                f"共 {len(warnings)} 条 warning，集中在：{top}。"
+                f"快档可交付，不必为这些 warning 再生成。")
+        else:
+            stats["digest"] = (
+                f"共 {len(warnings)} 条 warning，集中在：{top} —— 同类是同一种改法，"
+                f"**一轮把这几个类型一起改完**再重跑，不要一页一页来回")
     if chart_pages and stats["avg_chars_per_content_page"] < 120:
         warnings.append(_item("-", "deck", "density",
                               f"内容页平均 {stats['avg_chars_per_content_page']} 字/页，"
@@ -1395,5 +1393,7 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
     if stats["speed"] == "fast":
         stats["warnings_before_slim"] = len(warnings)
         _slim_warnings(warnings)
+        for w in warnings:
+            w["message"] = "可交付，不必为它再生成。" + w["message"]
     stats["warnings_pending"] = len(warnings)
     return {"errors": errors, "warnings": warnings, "stats": stats}

@@ -14,6 +14,7 @@
 
 三个数字的口径（写进输出头，别在别处再写一遍）：
 - **写作目标** = min(静态 max_length, 几何容量 cap)——照它写必过校验；
+  静态上限再多 3 个字仍放行，这 3 个字不在写作目标里；
 - **校验放行线** = int(cap×1.1)+8（CAP_TOL/CAP_SLACK，ppt_dsl 里的容差）；
 - **写作区间** = 静态下限（含 briefs 方向红线的密度下限）到写作目标的 ~90%。
 
@@ -217,6 +218,14 @@ def _end_caps(n: int, contact: bool) -> int:
 
 # ---------- 静态契约（pydantic 自省，不手抄） ----------
 
+def _is_str_field(fi) -> bool:
+    ann = fi.annotation
+    if ann is str:
+        return True
+    args = [a for a in getattr(ann, "__args__", ()) if a is not type(None)]
+    return args == [str]
+
+
 def _len_bounds(fi):
     mn = mx = None
     for c in fi.metadata:
@@ -226,6 +235,9 @@ def _len_bounds(fi):
         v = getattr(c, "max_length", None)
         if isinstance(v, int):
             mx = v if mx is None else min(mx, v)
+    # 校验放行的 3 个字不进写作目标，否则模型会把余量写满，余量就没了。
+    if _is_str_field(fi) and mx is not None:
+        mx -= ppt_dsl.MAX_SLACK
     return mn, mx
 
 
@@ -403,7 +415,8 @@ HEADER = """# 字数预算表（由 engine/plan/budgets.py 生成，勿手改）
 
 读法：
 - **写作目标** = min(静态 max_length, 几何容量) —— 照它写必过校验；
-- **校验放行线** = 目标 × 1.1 + 8 字（schema 容差），超放行线才被拒；
+- **静态上限**再多 3 个字仍通过校验；这 3 个字不在写作目标里，不要写满它；
+- **校验放行线** = 目标 × 1.1 + 8 字（几何容差），超放行线才被拒；
 - **写作区间** = 静态下限（含方向红线密度下限）到写作目标的 ~90%；
 - 条目数决定一切：先按大纲定每页条目数，再按对应行写，**写时别再改条目数**。
 """

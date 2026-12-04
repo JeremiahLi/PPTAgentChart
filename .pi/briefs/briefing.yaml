@@ -12,7 +12,7 @@ skill: skills/ppt-briefing/SKILL.md   # .pi/tests/briefs.py 会校验它存在�
 
 check:
   minPages: 6
-  # 页数不设上限。排完大纲若预计超过 askAbove 页，先问用户。
+  # 页数不设上限。超过 askAbove 只出提醒，两档都不停下来问用户。
   askAbove: 30
   # 只管 statement 的 points。不要顺手管 chart.insights：
   # schema 要求 insights 2~4 条，3 条上限会把合法的 4 条判成超标。
@@ -29,7 +29,7 @@ check:
 # 生成时默认用哪一档写在 ppt-entry。这里只定义两档行为，slow 写在前面不是默认档。
 speed:
   slow:
-    reviewOutline: true
+    reviewOutline: false
     skeletonPreview: false
     requireZeroWarnings: true
     maxRefineRounds: 3
