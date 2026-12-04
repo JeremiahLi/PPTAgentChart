@@ -427,10 +427,10 @@ class HierarchySlide(BaseModel):
 
 
 class SideNote(BaseModel):
-    """右侧辅区的一条：关键数字 / 边界条件 / 待确认点。
+    """表格右侧辅区的一条。默认不要写。
 
-    主内容（表格、图表）只装得下一种形态，页面剩下的 1/3 靠它承载 ——
-    「每页信息量尽可能多」不是把表拉宽，而是让一页有两个信息块。
+    左右对等的第二块用 `panel_2col`（两侧都写满）。这里只留给确实放不进表内、
+    又短到不值得单独成模块的口径；不要用它堆「关键洞察」「作者评价」这类短卡。
     """
     label: Str = Field(..., min_length=2, max_length=12)
     value: Optional[Str] = Field(None, max_length=18, description="关键数字/结论，大字")
@@ -448,9 +448,8 @@ class TableSlide(BaseModel):
                                               "不按页面高度摊开）；行就是数据行，不许删，"
                                               "超过 12 行才另起一页")
     side: list[SideNote] = Field(default_factory=list, min_length=0, max_length=4,
-                                 description="右侧辅区 0-4 条：关键数字/边界/待确认点。"
-                                             "填了它表格会自动收窄，把右侧让给它；"
-                                             "整页只有一个信息块正是密度上不去的主因")
+                                 description="默认空。左右对等的第二块用 panel_2col，"
+                                             "不要靠右侧短卡凑密度。填了表格会收窄。")
     note: Optional[Str] = Field(None, max_length=120)
     hero_col: Optional[Str] = Field(
         None, max_length=12,
@@ -505,12 +504,15 @@ class InsightItem(BaseModel):
 
 
 class ChartSlide(BaseModel):
-    """图表页：左侧原生图表 + 右侧关键洞察（+ 可选的下方明细表）。"""
+    """图表页：图表通栏，数据点少时在下方加明细表。不默认配右侧短卡。"""
     slide_type: Literal["chart"]
     title: Str = Field(..., min_length=6, max_length=32, description="判断句标题")
     summary: Str = Field(..., min_length=15, max_length=240)
     chart: ChartSpec
-    insights: list[InsightItem] = Field(..., min_length=2, max_length=4)
+    insights: list[InsightItem] = Field(
+        default_factory=list, max_length=4,
+        description="默认不写，图表通栏。写了就必须 2~4 条，会占右侧约三分之一。"
+                    "左右对等的第二块用 panel_2col，不要用这里堆短卡。")
     detail_headers: Optional[list[Str]] = Field(None, max_length=4,
                                                 description="下方明细表表头（2-4 列）")
     detail_rows: list[list[Str]] = Field(default_factory=list, max_length=10,
@@ -518,6 +520,14 @@ class ChartSlide(BaseModel):
                                                      "数据点少、图很矮时用它把下半页填满"
                                                      "（1-10 行，行高自动压紧）")
     footer_note: Optional[Str] = Field(None, max_length=FOOTER_NOTE_MAX)
+
+    @model_validator(mode="after")
+    def insights_all_or_nothing(self):
+        n = len(self.insights)
+        if n == 1:
+            raise ValueError(
+                "insights 要么不写（图表通栏），要么 2~4 条；不要只放一条右侧短卡")
+        return self
 
 
 class PanelModule(BaseModel):

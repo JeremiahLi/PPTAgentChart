@@ -555,17 +555,12 @@ def render_section(slide, m):
 
 
 
-# ---------------- 辅区（一页的第二块信息）落位：**左右优先** ----------------
+# ---------------- 辅区落位：callout 一律底部横条 ----------------
 #
-# 一页要装两块内容时，辅区**默认放右侧纵栏**，主内容占左边。不是审美偏好，
-# 是因为底部横条会**吃掉主内容的高度**：流程图（尤其环形）被压扁、三栏对比的描述
-# 被挤成一句 —— v20 之前 P5 的环形图就是这么变难看的。
-# 只有主内容本身**必须靠宽度才成立**时（线性流程 ≥6 步、层级卡 ≥6 个、
-# 三栏对比、双模块并排），才退回底部横条；那时主内容高度仍然自适应，不被压。
-#
-# 落位由每个版式自己声明「主内容至少要多宽」（main_min_w），渲染与 qc 共用同一套几何。
-# AUX_RAIL_W / AUX_GAP / AUX_MIN_MAIN_W 定义在文件顶部「页面骨架」区
-# （statement_geom / highlight_h 在更靠前的位置就要用到）。
+# 右侧纵栏（3.55in）会把辅区画成两张与主内容脱节的短卡。左右对等的第二块
+# 用 panel_2col，不从 callout / side / insights 切栏。
+# 图示页要点仍走右栏（图要宽度），由 figure_area 显式 place="rail"。
+# 落位在 card_frame()，渲染与 qc 共用。
 
 
 
@@ -1844,9 +1839,7 @@ def _render_callout(slide, notes, bottom: float, height: float | None = None) ->
 def _render_rail(slide, notes, x: float, y: float, w: float, bottom: float) -> float:
     """右侧纵栏辅区：关键数字 / 边界条件 / 待确认点。返回辅区底边。
 
-    一页只有一块主内容 = 信息量上不去；纵栏就是"第二块信息"——
-    表格页的 `side`、图表页的洞察、以及卡片型版式的 `callout` 都走这里。
-    **左右分置**（不是上下堆叠）：主内容的高度完整留给主内容，
+    只给表格 `side`、以及图表页显式写了的 insights。callout 不走这里。
     卡片高度按内容走，不拉长成空框。
     """
     from .theme import ACCENT_CYCLE
@@ -2031,8 +2024,11 @@ def render_end(slide, m):
                  color="text_light", align=PP_ALIGN.CENTER)
 
 
-# 图表页横向几何 + 竖向几何（渲染与 qc 共用）
-CHART_X, CHART_W = 0.55, 7.5
+# 图表页横向几何。没有 insights 时通栏；写了 insights 才让出右侧约三分之一。
+CHART_X = 0.55
+CHART_W_SPLIT = 7.5
+CHART_W_FULL = 12.23
+INSIGHT_X, INSIGHT_W = 8.4, 4.38
 
 
 
@@ -2102,10 +2098,12 @@ def render_chart_native(slide, m):
     """原生 PowerPoint 图表（可在 PPT 内编辑，样式较朴素）。--chart-mode native 时使用。"""
     y = content_header(slide, m.title, m.summary)
     spec = m.chart
-    cx, cw = CHART_X, CHART_W
+    insights = list(getattr(m, "insights", None) or [])
+    cx = CHART_X
+    cw = CHART_W_SPLIT if insights else CHART_W_FULL
     # 图表高度**按数据点紧凑自适应**，不再无脑撑满：
     # 4 个数据点占 4.7in 只会得到"4 根细条 + 大片空白"。
-    # 省下来的高度给下方明细表 / 右侧洞察卡，让一页装两块信息。
+    # 省下来的高度给下方明细表。
     n_pts = len(spec.categories)
     has_detail = bool(m.detail_headers and m.detail_rows)
     _g = chart_metrics(m.summary, spec.type, n_pts,
@@ -2210,34 +2208,33 @@ def render_chart_native(slide, m):
     # 出口把关：图表 XML 必须能被 PowerPoint 打开（详见 _normalize_chart_xml）
     _normalize_chart_xml(chart)
 
-    # 右侧洞察面板：卡片高度按文字行数走（原来固定 0.92in，两行字也占那么高）
-    px, pw = 8.4, 4.38
-    text_box(slide, px, cy + 0.02, pw, 0.35, "关键洞察", size=FONT_SIZES["insight_title"],
-             color="primary", bold=True)
-    rect(slide, px, cy + 0.4, 0.55, 0.045, fill="primary")
-    ins_top = cy + 0.60
-    ins_bottom = BODY_BOTTOM
-    ins_need = [max(0.60, 0.20 + _lines_in(ins.text, pw - 0.94, 10.5)
-                    * (10.5 / 72 * 1.25) + 0.16) for ins in m.insights[:4]]
-    ins_hs, ins_gap = _stack_heights(ins_need, ins_bottom - ins_top,
-                                     gap_min=0.12, gap_max=0.32, pad_max=0.20)
-    iy = ins_top
-    for i, (ins, ih) in enumerate(zip(m.insights[:4], ins_hs)):
-        rect(slide, px, iy, pw, ih, fill="card_bg", line="border",
-             radius=0.09, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-        if ins.icon:
-            _draw_block_icon(slide, ins.icon, px + 0.14, iy + max(0.10, (ih - 0.44) / 2),
-                             0.44, color=ACCENT_CYCLE[i % len(ACCENT_CYCLE)])
-        else:
-            rect(slide, px + 0.18, iy + (ih - 0.36) / 2, 0.36, 0.36,
-                 fill=ACCENT_CYCLE[i % len(ACCENT_CYCLE)],
-                 radius=0.5, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-            text_box(slide, px + 0.18, iy + (ih - 0.36) / 2, 0.36, 0.36,
-                     str(i + 1), size=FONT_SIZES["badge"], color="on_dark", bold=True,
-                     align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        text_box(slide, px + 0.72, iy + 0.06, pw - 0.94, ih - 0.12, ins.text,
-                 size=FONT_SIZES["rail_text"], color="text", spacing=1.25, anchor=MSO_ANCHOR.MIDDLE)
-        iy += ih + ins_gap
+    # 只有显式写了 insights 才占右栏，且不再画写死的「关键洞察」标题。
+    if insights:
+        px, pw = INSIGHT_X, INSIGHT_W
+        ins_top = cy + 0.08
+        ins_bottom = BODY_BOTTOM
+        ins_need = [max(0.60, 0.20 + _lines_in(ins.text, pw - 0.94, 10.5)
+                        * (10.5 / 72 * 1.25) + 0.16) for ins in insights[:4]]
+        ins_hs, ins_gap = _stack_heights(ins_need, ins_bottom - ins_top,
+                                         gap_min=0.12, gap_max=0.32, pad_max=0.20)
+        iy = ins_top
+        for i, (ins, ih) in enumerate(zip(insights[:4], ins_hs)):
+            rect(slide, px, iy, pw, ih, fill="card_bg", line="border",
+                 radius=0.09, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+            if ins.icon:
+                _draw_block_icon(slide, ins.icon, px + 0.14, iy + max(0.10, (ih - 0.44) / 2),
+                                 0.44, color=ACCENT_CYCLE[i % len(ACCENT_CYCLE)])
+            else:
+                rect(slide, px + 0.18, iy + (ih - 0.36) / 2, 0.36, 0.36,
+                     fill=ACCENT_CYCLE[i % len(ACCENT_CYCLE)],
+                     radius=0.5, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+                text_box(slide, px + 0.18, iy + (ih - 0.36) / 2, 0.36, 0.36,
+                         str(i + 1), size=FONT_SIZES["badge"], color="on_dark", bold=True,
+                         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            text_box(slide, px + 0.72, iy + 0.06, pw - 0.94, ih - 0.12, ins.text,
+                     size=FONT_SIZES["rail_text"], color="text", spacing=1.25,
+                     anchor=MSO_ANCHOR.MIDDLE)
+            iy += ih + ins_gap
 
     # 下方明细表：数据点少时，把图表省下来的空间用来装第二块信息
     if has_detail and _g["detail_y"] is not None:
@@ -2286,7 +2283,7 @@ def render_chart(slide, m):
 
 
 def render_chart_mpl(slide, m):
-    """图表页：左 matplotlib 高质感图（PNG 嵌图）+ 右关键洞察卡。
+    """图表页：matplotlib PNG。没有 insights 时通栏；写了才在右侧放卡片。
 
     `charts` 在这里才 import：native 是默认图表路径，全程不画 PNG，而 matplotlib
     的导入成本约 1.2s（实测 3.12 / 冷启动），占一次 build 的导入开销近一半。
@@ -2295,37 +2292,40 @@ def render_chart_mpl(slide, m):
     from . import charts
     y = content_header(slide, m.title, m.summary)
     spec = m.chart
-    # 白卡片作图表底，图表 PNG 居中放入；高度撑满可用空间
-    cx, cy, cw = 0.43, y + 0.08, 7.74
+    insights = list(getattr(m, "insights", None) or [])
+    cy = y + 0.08
+    if insights:
+        cx, cw, pic_w = 0.43, 7.74, 7.34
+        pic_x = 0.63
+    else:
+        cx, cw, pic_w = CHART_X, CHART_W_FULL, 11.83
+        pic_x = CHART_X + 0.20
     ch = BODY_BOTTOM - cy
     card(slide, cx, cy, cw, ch)
     buf = io.BytesIO()
-    charts.render_chart_png(spec, buf, 7.34, 4.2)
+    charts.render_chart_png(spec, buf, pic_w, 4.2)
     buf.seek(0)
-    slide.shapes.add_picture(buf, In(0.63), In(cy + 0.21), In(7.34), In(4.2))
+    slide.shapes.add_picture(buf, In(pic_x), In(cy + 0.21), In(pic_w), In(4.2))
 
-    # 右侧洞察面板
-    px, pw = 8.4, 4.38
-    text_box(slide, px, cy + 0.02, pw, 0.35, "关键洞察", size=FONT_SIZES["insight_title"],
-             color="primary", bold=True)
-    rect(slide, px, cy + 0.4, 0.55, 0.045, fill="primary")
-    for i, ins in enumerate(m.insights[:4]):
-        iy = cy + 0.62 + i * 1.02
-        rect(slide, px, iy, pw, 0.92, fill="card_bg", line="border",
-             radius=0.09, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-        if ins.icon:
-            _draw_block_icon(slide, ins.icon, px + 0.14, iy + 0.2, 0.5,
-                             color=ACCENT_CYCLE[i % len(ACCENT_CYCLE)])
-        else:
-            rect(slide, px + 0.18, iy + 0.29, 0.36, 0.36,
-                 fill=ACCENT_CYCLE[i % len(ACCENT_CYCLE)],
-                 radius=0.5, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-            text_box(slide, px + 0.18, iy + 0.29, 0.36, 0.36, str(i + 1),
-                     size=FONT_SIZES["badge"], color="on_dark", bold=True, align=PP_ALIGN.CENTER,
+    if insights:
+        px, pw = INSIGHT_X, INSIGHT_W
+        for i, ins in enumerate(insights[:4]):
+            iy = cy + 0.12 + i * 1.05
+            rect(slide, px, iy, pw, 0.92, fill="card_bg", line="border",
+                 radius=0.09, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+            if ins.icon:
+                _draw_block_icon(slide, ins.icon, px + 0.14, iy + 0.2, 0.5,
+                                 color=ACCENT_CYCLE[i % len(ACCENT_CYCLE)])
+            else:
+                rect(slide, px + 0.18, iy + 0.29, 0.36, 0.36,
+                     fill=ACCENT_CYCLE[i % len(ACCENT_CYCLE)],
+                     radius=0.5, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+                text_box(slide, px + 0.18, iy + 0.29, 0.36, 0.36, str(i + 1),
+                         size=FONT_SIZES["badge"], color="on_dark", bold=True,
+                         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            text_box(slide, px + 0.72, iy + 0.1, pw - 0.94, 0.75, ins.text,
+                     size=FONT_SIZES["rail_text"], color="text", spacing=1.25,
                      anchor=MSO_ANCHOR.MIDDLE)
-        text_box(slide, px + 0.72, iy + 0.1, pw - 0.94, 0.75, ins.text,
-                 size=FONT_SIZES["rail_text"], color="text", spacing=1.25,
-                 anchor=MSO_ANCHOR.MIDDLE)
     if m.footer_note:
         footer_note(slide, m.footer_note)
 

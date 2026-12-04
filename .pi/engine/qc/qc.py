@@ -257,47 +257,30 @@ def _check_table_columns(slide_no, s, warnings):
 
 
 def _check_page_blocks(slide_no, s, warnings):
-    """一页至少两个信息块 —— 整页只有一个容器，信息密度一定上不去。"""
+    """满表、满图本身就是一块完整信息。不要再要求右侧短卡来凑「第二块」。"""
     t = s.slide_type
-    if t == "table":
-        blocks = 1 + (1 if (getattr(s, "side", None) or []) else 0) \
-                   + (1 if s.note else 0)
-        if blocks < 2:
-            warnings.append(_item(slide_no, "table", "side",
-                                  "本页只有一张表：加 `side`（0-4 条：关键数字 / 边界条件 / "
-                                  "待确认点）把右侧用起来，表格会自动收窄；"
-                                  "表格放不下的口径、来源、待办都放这里"))
-    elif t == "chart":
+    if t == "chart":
         has_detail = bool(getattr(s, "detail_headers", None) and s.detail_rows)
-        blocks = 1 + (1 if has_detail else 0) + len(s.insights) // 2
-        if blocks < 2 or (len(s.chart.categories) <= 5 and not has_detail):
+        if len(s.chart.categories) <= 5 and not has_detail:
             warnings.append(_item(slide_no, "chart", "detail_rows",
                                   f"图表只有 {len(s.chart.categories)} 个数据点，"
                                   f"撑不满内容区、下半页会空：用 `detail_headers` + "
                                   f"`detail_rows` 在图表下面补一张明细表"
                                   f"（指标 / 目标值 / 口径 / 验证方式），"
-                                  f"也可以把 insights 写到 4 条"))
+                                  f"或与另一块并成 panel_2col。不要写 insights 去填右侧短卡"))
     elif t == "figure":
         # 原图本身是"第一块信息"，图注/要点是第二块 —— 两样都没有就是一页孤图。
         if not s.caption and not s.points:
             warnings.append(_item(slide_no, "figure", "caption",
                                   "本页只有一张图：补 `caption`（一句话说清图在证明什么）"
                                   "或 `points`（0-3 条图旁要点），把图和结论绑在一起"))
-    elif t in ("compare_3col", "numbered_cards", "hierarchy", "layered_stack",
-               "flow", "panel_2col", "timeline", "funnel", "key_groups"):
-        if not getattr(s, "callout", None) and not getattr(s, "footer_note", None):
-            # 三栏对比**禁 callout**（`CompareSlide` 的 validator 会直接抛 error）——
-            # 指引必须按版式给对：旧文案一刀切"补 callout"，模型照做就撞 schema，白跑一轮。
-            if t == "compare_3col":
-                warnings.append(_item(
-                    slide_no, t, "footer_note",
-                    "本页没有收尾：三栏并排本身已是三块信息、**不支持 `callout`**，"
-                    "写一句 `footer_note`（≤64 字，放结论或口径）即可"))
-            else:
-                warnings.append(_item(
-                    slide_no, t, "callout",
-                    "本页只有卡片、没有底部辅区：补 `callout`（一组关键数字或"
-                    "待确认点）或至少写一句 `footer_note`，把卡片放不下的信息落地"))
+    elif t == "compare_3col":
+        # 三栏对比**禁 callout**（`CompareSlide` 的 validator 会直接抛 error）。
+        if not getattr(s, "footer_note", None):
+            warnings.append(_item(
+                slide_no, t, "footer_note",
+                "本页没有收尾：三栏并排本身已是三块信息、**不支持 `callout`**，"
+                "写一句 `footer_note`（≤64 字，放结论或口径）即可"))
     elif t == "matrix":
         # matrix 的格子铺满内容区，塞不下 callout —— 只要求 footer_note 收尾
         if not s.footer_note:
@@ -687,7 +670,7 @@ def _brief_checks(deck, errors, warnings, source_path: str | None = None,
             f"`python .pi/cli.py check`，当前任务的分析表在就会自动带上 —— "
             f"丢内容是最难被抓到的偷懒方式（版式装不下 → 删两页 → 页内检查全绿）"))
 
-    # 图表密度：研讨型的「尽量每页都有图表表格」不能只写在规范里
+    # 表和图至少各出现一次；图页够多时才要求换型。不设「表格+图表占比」。
     if c.get("requireLayouts"):
         missing = [t for t in c["requireLayouts"]
                    if not any(s.slide_type == t for s in deck.slides)]
@@ -695,26 +678,16 @@ def _brief_checks(deck, errors, warnings, source_path: str | None = None,
             warnings.append(_item("-", "deck", "brief",
                                   f"「{label}」要求至少有 {'、'.join(c['requireLayouts'])} 版式，"
                                   f"本 deck 缺：{'、'.join(missing)}"))
-    ratio_min = c.get("chartTableRatio")
-    if ratio_min:
-        content = [s for s in deck.slides
-                   if s.slide_type not in ("cover", "toc", "section", "end")]
-        if content:
-            hits = sum(1 for s in content if s.slide_type in ("table", "chart"))
-            ratio = hits / len(content)
-            if ratio < ratio_min:
-                warnings.append(_item(
-                    "-", "deck", "brief",
-                    f"「{label}」要求内容页里「表格 + 图表」至少占 {ratio_min:.0%}，"
-                    f"当前 {hits}/{len(content)}（{ratio:.0%}）偏低：优先把数值、占比、"
-                    f"明细对照改成 chart/table，实在没有可图表化的数据就用两列表格兜底"))
     distinct = c.get("minDistinctChartTypes")
     if distinct:
-        types = {s.chart.type for s in deck.slides if s.slide_type == "chart"}
-        if len(types) < distinct:
+        charts = [s for s in deck.slides if s.slide_type == "chart"]
+        types = {s.chart.type for s in charts}
+        # 图页少于要求的种类数时，不为了凑种类再造图表页（那会把别的版式挤成图+右栏）。
+        if len(charts) >= int(distinct) and len(types) < int(distinct):
             warnings.append(_item("-", "deck", "brief",
-                                  f"「{label}」要求图表「各种」——不同图型至少 {distinct} 种，"
-                                  f"当前只有 {len(types)} 种（{'、'.join(sorted(types)) or '无'}）："
+                                  f"「{label}」里已有 {len(charts)} 张图表，不同图型至少 "
+                                  f"{int(distinct)} 种，当前只有 {len(types)} 种"
+                                  f"（{'、'.join(sorted(types)) or '无'}）："
                                   f"柱/条/折线/饼/环/雷达换着用"))
 
     cap = c.get("maxSupportsPerPage")
@@ -1203,7 +1176,7 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
                             i, "table", f"rows[{r}][{c}]",
                             f"单元格 {len(val)} 字，是本列容量（约 {cap} 字/行）的 2 倍以上，"
                             f"会挤成 3 行把行高顶开：删减到 {2 * cap} 字以内，"
-                            f"或把这列内容挪进 `side`/`note`"))
+                            f"或把这列内容挪进 `note`、另起一页"))
             _check_table_columns(i, s, warnings)
             # 表格行高是紧凑的，行少就会在下方留白。留白**不靠拉高行高**解决，
             # 而是把下一章节/关联章节的明细并进来；原文没有就补一行显式占位。
@@ -1219,28 +1192,17 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
                     f"单元格文字在最小字号档（{geom.TABLE_CELL_STEPS[-1][0]:g}pt）下仍高出 "
                     f"{_tg['cell_overflow']:.2f} in —— PowerPoint 打开时会把行撑开，"
                     f"整张表会溢出内容区并压住底部 `note`：删行/并页，"
-                    f"或把长单元格挪进 `side`、`note`"))
+                    f"或把长单元格缩短后写进 `note`"))
             slack, extra, ratio = table_slack(len(s.rows), s.summary, bool(s.note),
                                               s.headers, s.rows, bool(_side))
             if slack > 0.80:
-                if _side:
-                    warnings.append(_item(
-                        i, "table", "rows",
-                        f"表格 {len(s.rows)} 行、只占内容区 {ratio:.0%}，主表下方还空 "
-                        f"{slack:.1f} in（约能再放 {extra} 行）：把下一章节/关联章节的明细"
-                        f"并进来（补 {extra} 行左右）；若相邻页也是这种小表，"
-                        f"**两页并成一页、左右并排两个模块**（panel_2col）比两页各留半页"
-                        f"空白强得多。原文没有的就补一行显式占位。不要靠拉高行高硬撑。"))
-                else:
-                    warnings.append(_item(
-                        i, "table", "rows",
-                        f"表格 {len(s.rows)} 行、只占内容区 {ratio:.0%}，下方还空 {slack:.1f} in"
-                        f"（约能再放 {extra} 行）：**整页只有一个信息块**是密度上不去的"
-                        f"主因 —— 优先加 `side`（0-4 条关键数字/边界/待确认点），"
-                        f"表格会自动收窄、右侧多一块；再把下一章节/关联章节的明细并进来"
-                        f"（约 {extra} 行）；相邻页也是小表就**并成一页左右并排**"
-                        f"（panel_2col）。原文没有的就补一行「待补」显式占位。"
-                        f"不要靠拉高行高硬撑。"))
+                warnings.append(_item(
+                    i, "table", "rows",
+                    f"表格 {len(s.rows)} 行、只占内容区 {ratio:.0%}，下方还空 "
+                    f"{slack:.1f} in（约能再放 {extra} 行）：把下一章节/关联章节的明细"
+                    f"并进来（补 {extra} 行左右）；相邻页也是小表就并成 panel_2col"
+                    f"（左右各一块，两侧都写满）。原文没有的补一行「待补」。"
+                    f"不要靠拉高行高，也不要在右侧加短卡。"))
             chart_pages += 1
         elif isinstance(s, ChartSlide):
             total_chars += len(s.summary) + sum(len(ins.text) for ins in s.insights)

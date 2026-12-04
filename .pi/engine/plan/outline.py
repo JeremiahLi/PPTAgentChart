@@ -253,9 +253,7 @@ def _shell(sp: "SlidePlan") -> dict:
                 "chart": {"type": (c.chart_type if c else "column"),
                           "categories": cats,
                           "series": [{"name": (c.series_name if c and c.series_name
-                                               else "待补序列"), "values": vals}]},
-                "insights": [{"text": _body(ev[i] if i < len(ev) else "", 8, 70,
-                                            "待补：读图结论。")} for i in range(2)]}
+                                               else "待补序列"), "values": vals}]}}
     if t == "panel_2col":
         mk = lambda i, x: {"label": _t("", f"模块{i+1}", 2, 14),
                            "summary": _body(x, 16, 110, "待补：模块的总结陈述段。"),

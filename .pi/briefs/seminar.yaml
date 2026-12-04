@@ -15,10 +15,11 @@ check:
   # 交稿前必须核对「输入覆盖度」：不加 --source 跑 --qc 就点名提醒
   requireSource: true
 
-  # 尽量每页都有图表、表格
-  requireLayouts: [table, chart]   # 这两个版式至少各出现一页
-  chartTableRatio: 0.6             # 内容页里「表格 + 图表」页占比下限
-  minDistinctChartTypes: 3         # 不同图型至少 3 种
+  # 表和图至少各出现一页，但不要求占满内容页。
+  # 旧的 chartTableRatio: 0.6 会把其余版式改写成「左表/左图 + 右侧短卡」。
+  requireLayouts: [table, chart]
+  # 图页已经不少于这个数、种类却不够时才要求换型。不够这个数不要再加图表页。
+  minDistinctChartTypes: 2
 
 # 速度档的行为。生成时默认用哪一档写在 ppt-entry，不写在这里。
 # build.py 只消费 requireZeroWarnings。两档跑同一套 check，都不做骨架预览。

@@ -123,15 +123,13 @@ def main() -> int:
            str(_messages(r, "brief")))
 
     print("== 2. 汇报型：每页支撑论据 > 3 条（图表 insights 不受此限）==")
-    # 2026-09 修：`maxSupportsPerPage` 只管 `points`（statement 的支撑论据）。
-    # 原先它顺手管了 `chart.insights`，而 schema 要求 insights **2~4 条**（必填）——
-    # 局部规则压过全局规则，写 4 条合法洞察反而被点名。这条用例以前固化了那个错误行为。
+    # `maxSupportsPerPage` 只管 `points`。insights 可选，写了 4 条也不算超论据。
     r = qc.check(validate_dict(_deck("briefing", 5, "statement")))
     _check("statement 的 4 条论据被点名", any("不超过 3 条" in i["message"]
                                              for i in r["warnings"] if i["field"] == "supports"),
            str([i["message"][:60] for i in r["warnings"] if i["field"] == "supports"]))
     r = qc.check(validate_dict(_deck("briefing", 5, "chart")))
-    _check("chart 的 4 条 insights 不再误伤（schema 要求 2~4 条）",
+    _check("chart 的 4 条 insights 不计入每页论据上限",
            not any(i["field"] == "supports" for i in r["warnings"]),
            str([i["message"][:60] for i in r["warnings"] if i["field"] == "supports"]))
 
@@ -150,22 +148,34 @@ def main() -> int:
            and not any("先问用户" in m for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
 
-    print("== 5. 研讨型：每页要有图表表格 ==")
+    print("== 5. 研讨型：表和图至少各一页；图多了才要求换型 ==")
     r = qc.check(validate_dict(_deck("seminar", 8, "statement")))
     _check("缺 table/chart 被点名", any("缺：table、chart" in m
                                         for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
-    _check("图表占比过低被点名", any("表格 + 图表" in m for m in _messages(r, "brief")))
+    _check("不再因表格+图表占比点名",
+           not any("表格 + 图表" in m for m in _messages(r, "brief")))
 
-    r = qc.check(validate_dict(_deck("seminar", 2, "chart")))
-    _check("图型不够 3 种被点名", any("不同图型至少 3 种" in m
-                                      for m in _messages(r, "brief")),
+    one = _deck("seminar", 1, "chart")
+    one["slides"].insert(2, _slide("table", 1))
+    r = qc.check(validate_dict(one))
+    _check("只有 1 张图时不要求换型",
+           not any("不同图型" in m for m in _messages(r, "brief")),
+           str(_messages(r, "brief")))
+
+    same = _deck("seminar", 2, "chart")
+    for s in same["slides"]:
+        if s.get("slide_type") == "chart":
+            s["chart"]["type"] = "column"
+    r = qc.check(validate_dict(same))
+    _check("两张图同型被点名", any("不同图型至少 2 种" in m
+                                   for m in _messages(r, "brief")),
            str(_messages(r, "brief")))
 
     good = _deck("seminar", 8, "chart")
     good["slides"][2:4] = [_slide("table", 1), _slide("table", 2)]
     r = qc.check(validate_dict(good))
-    _check("图表充足 + 图型够多：无 brief 问题", not _messages(r, "brief"),
+    _check("表和图都有、图型够：无 brief 问题", not _messages(r, "brief"),
            str(_messages(r, "brief")))
 
     print("== 6. 方向名写错 ==")

@@ -118,9 +118,9 @@ def main() -> int:
                 "summary": "这一页验证：层描述超过最小字号档容量时只出 warning，"
                            "不再阻止渲染；**渲染器会先把字号降到位**，写满比写短安全。",
                 "layers": layers,
-                # 带 callout → 辅区落在右栏、条形收窄，描述容量变得更紧（约 90 字）
+                # 带 callout → 辅区落在底部横条，主内容让出高度
                 "callout": [{"label": "对照一", "value": "62%→88%",
-                             "text": "用于让辅区落位到右栏"},
+                             "text": "用于让辅区落在底部"},
                             {"label": "对照二", "value": "4 项",
                              "text": "用于对照的辅助信息"}]}
 
@@ -223,18 +223,21 @@ def main() -> int:
            any("找不到" in w["message"] for w in r5["warnings"]),
            str([w["message"] for w in r5["warnings"] if "icon" in w["field"]])[:120])
 
-    print("== 8. 辅区落位：能放右边就放右边（左右优先）==")
+    print("== 8. 辅区落位：callout 一律底部横条 ==")
     B = layouts.BODY_BOTTOM
     rail = layouts.card_frame("结" * 90, True, layouts.FLOW_CYCLE_MIN_W, B, top_pad=0.0)
-    _check("环形流程 + callout → 右栏", rail["mode"] == "rail", str(rail["mode"]))
-    _check("右栏时主内容高度不被压缩",
-           rail["bottom"] == B and rail["w"] < 12.23,
+    _check("环形流程 + callout → 底部横条", rail["mode"] == "bottom", str(rail["mode"]))
+    _check("底部横条时主内容满宽、高度让出辅区",
+           rail["w"] == 12.23 and rail["bottom"] < B,
            f"w={rail['w']:.2f} bottom={rail['bottom']:.2f}")
     stack = layouts.card_frame("结" * 90, True, layouts.LAYER_MIN_W, B, top_pad=0.18)
-    _check("层级堆栈 + callout → 右栏", stack["mode"] == "rail", str(stack["mode"]))
+    _check("层级堆栈 + callout → 底部横条", stack["mode"] == "bottom", str(stack["mode"]))
     comp = layouts.card_frame("结" * 90, True, layouts.COMPARE_MIN_W, B, top_pad=0.18)
-    _check("三栏对比 + callout → 底部横条（宽度敏感）", comp["mode"] == "bottom",
+    _check("三栏对比 + callout → 底部横条", comp["mode"] == "bottom",
            str(comp["mode"]))
+    fig, _box = layouts.figure_area("结" * 40, False, True)
+    _check("图示要点仍显式放右栏", fig["mode"] == "rail" and fig["w"] < 12.23,
+           str(fig["mode"]))
     none = layouts.card_frame("结" * 90, False, layouts.COMPARE_MIN_W, B)
     _check("没有辅区时主内容满宽满高",
            none["mode"] == "none" and none["w"] == 12.23 and none["bottom"] == B,

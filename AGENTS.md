@@ -13,7 +13,7 @@
 | 先跑哪一步、慢档停不停、回炉几轮 | `.pi/skills/ppt-entry.md` |
 | 研讨型能不能删论据、汇报型怎么砍 | `.pi/skills/ppt-seminar/SKILL.md` 或 `ppt-briefing/SKILL.md` |
 | 版式何时用、标题和密度铁律、图标、配色 | `.pi/skills/ppt-common/SKILL.md` |
-| 页数提醒线、图表占比、warning 是否必须归零 | `.pi/briefs/seminar.yaml` 或 `briefing.yaml` 的 `check` / `speed` |
+| 页数提醒线、必备版式、warning 是否必须归零 | `.pi/briefs/seminar.yaml` 或 `briefing.yaml` 的 `check` / `speed` |
 | 字段是否合法、长度上限 | `.pi/engine/dsl/ppt_dsl.py`（技能里不抄数字） |
 | 这一页能写多少字 | 跑出来的 `.pi/work/budgets.md`（几何在 `geom.py`） |
 | 画错、溢出、字体 | `.pi/docs/pitfalls.md`，然后改 `engine/render/` |
@@ -151,7 +151,7 @@ python-pptx（OOXML 自己解 zip），**整份拷到别的 agent 的 `.pi/exten
 | 取舍 | 资料论点论据**全部上页不丢弃** | 每页一个主张，可抽象可砍 |
 | 页数 | **不限**，由资料量决定；预计 >50 页先问 | **不限**；预计 >30 页先问 |
 | 每页论据 | 不限 | ≤3 |
-| 图表 | 尽量每页都有，图型至少 3 种 | 够用即可 |
+| 图表 | 按内容需要；表和图至少各一页。图页 ≥2 时图型至少 2 种 | 够用即可 |
 | 标题 | 判断句 | 判断句 + 禁"情况介绍/相关说明/概述" |
 | 缺口 | 必须显式占位 | 可选 |
 

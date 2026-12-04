@@ -34,12 +34,12 @@ python .pi/cli.py run engine.render.render /tmp/_ex_deck.json -o /tmp/_ex.pptx -
 
 ## 密度与留白（最常犯的三个错）
 
-1. **一页两块内容 → 左右分置**：`13-panel_2col.json` 就是模板 —— 左右两个模块，
-   各自一个背景框，框内**顶部一段总结陈述段**，下面是要点或迷你明细表。
-   不要上半页一块、下半页一块，那样下半页必然空着。
+1. **一页两块内容 → 左右均分**：`13-panel_2col.json` 就是模板 —— 左右两个模块，
+   各自一个背景框，框内**顶部一段总结陈述段**，下面是要点或迷你明细表，两侧都写满。
+   不要上半页一块、下半页一块，也不要在右侧堆两张短卡。
 2. **内容少就并页**：表格 < 5 行、图表数据点 ≤ 4 且补不出明细表，
-   就把相邻页同主题的内容并进来（并成 `panel_2col` 也行）；
-   `09-table.json` 是 6 行 + 右侧辅区，`10-chart.json` 是 4 个数据点 + 下方明细表。
+   就把相邻页同主题的内容并进来（并成 `panel_2col`）；
+   `09-table.json` 是通栏表，`10-chart.json` 是图表 + 下方明细表，都不写右侧短卡。
 3. **正文不许精简过头**：statement.body ≥ 150 字、compare 每栏 desc ≥ 45、
    numbered_cards 每卡 desc ≥ 40、layered_stack 每层 desc ≥ 30、flow 每步 desc ≥ 16、
    hierarchy 每个 node.desc ≥ 20、panel_2col 每模块 summary ≥ 16、

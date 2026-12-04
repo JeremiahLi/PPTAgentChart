@@ -792,13 +792,17 @@ def aux_rail_fits(main_min_w: float) -> bool:
 
 def card_frame(summary: str | None, has_aux: bool, main_min_w: float,
                bottom: float, top_pad: float = 0.12,
-               aux_h: float | None = None) -> dict:
+               aux_h: float | None = None, *, place: str = "bottom") -> dict:
     """卡片型版式的几何：主内容框 + 辅区落位（渲染与 qc 共用，别在别处另算）。
 
     `bottom` 传「没有辅区时主内容的下沿」，返回值里已经按落位调整好：
       mode="none"   无辅区：主内容满宽满高
-      mode="rail"   辅区在**右侧纵栏**：主内容收窄到 w，**高度不受影响**（左右分置）
-      mode="bottom" 辅区在底部横条：主内容满宽，高度让出 aux_h + 0.10
+      mode="bottom" 辅区在底部横条（默认）：主内容满宽，高度让出 aux_h + 0.10
+      mode="rail"   仅 `place="rail"` 且主内容仍放得下时：右侧纵栏
+
+    callout 一律走底部。右侧纵栏会把辅区画成两张与主内容脱节的短卡；
+    左右对等的第二块用 panel_2col，不从这里切栏。图示页要点仍显式要右栏
+    （图要宽度），由 `figure_area` 传 `place="rail"`。
 
     `aux_h` 传 `callout_height(notes)`；不传就按最大高度保守估算（qc 的默认口径）。
     """
@@ -809,7 +813,7 @@ def card_frame(summary: str | None, has_aux: bool, main_min_w: float,
           "rail_top": top, "rail_bottom": bottom}
     if not has_aux:
         return fr
-    if aux_rail_fits(main_min_w):
+    if place == "rail" and aux_rail_fits(main_min_w):
         fr["mode"] = "rail"
         fr["w"] = AUX_MIN_MAIN_W
         fr["rail_x"] = 0.55 + fr["w"] + AUX_GAP
@@ -1812,7 +1816,7 @@ def figure_area(summary: str | None, has_caption: bool, has_points: bool
     图的**放法**（等比 contain + 居中）只在 `render_figure` → `add_image` 里，
     qc 不参与几何核对（它只查"图在不在"和"这一页是不是只有一个容器"）。
     """
-    fr = card_frame(summary, has_points, FIGURE_MIN_W, BODY_BOTTOM)
+    fr = card_frame(summary, has_points, FIGURE_MIN_W, BODY_BOTTOM, place="rail")
     cap_h = FIGURE_CAPTION_H if has_caption else 0.0
     card_h = fr["bottom"] - fr["top"]
     return fr, (fr["x"] + FIGURE_PAD, fr["top"] + FIGURE_PAD,
@@ -2100,8 +2104,8 @@ def chart_metrics(summary: str | None, ctype: str, n_pts: int,
                   n_detail: int, has_footer: bool) -> dict:
     """图表页几何：图表与明细表的高度/位置（单一来源，渲染与 qc 共用）。
 
-    图表**按数据点紧凑自适应**（不无脑撑满）：数据点少时省下的高度给下方明细表
-    或让右侧洞察卡铺满 —— 一页始终装两块信息，别在图表下方留半页空白。
+    图表**按数据点紧凑自适应**（不无脑撑满）：数据点少时省下的高度给下方明细表，
+    别在图表下方留半页空白。左右对等的第二块用 panel_2col，不靠右侧短卡。
     """
     cy = header_y(summary) + CHART_TOP_PAD
     avail = CHART_BOTTOM - cy          # 页脚条已下移到内容带之外，不再预留

@@ -14,8 +14,8 @@ check:
   minPages: 6
   # 页数不设上限。超过 askAbove 只出提醒，两档都不停下来问用户。
   askAbove: 30
-  # 只管 statement 的 points。不要顺手管 chart.insights：
-  # schema 要求 insights 2~4 条，3 条上限会把合法的 4 条判成超标。
+  # 只管 statement 的 points。chart.insights 可选（不写则图表通栏），
+  # 不纳入每页论据上限。
   maxSupportsPerPage: 3
   titleBlacklist:
     - 情况介绍

@@ -91,18 +91,20 @@ hierarchy node.desc **20+**。阈值集中在 `.pi/engine/qc/qc.py` 的 `_*_DESC
 **块头永远不空**；③ `qc._check_icons` 逐页点名认不出的名字。
 新增常用中文别名就加到 `.pi/assets/icons/aliases.json`。
 
-## 11. 辅区（一页的第二块信息）默认放右侧纵栏，不是底部横条
+## 11. callout 放底部横条，不要再默认切右侧纵栏
 
-底部横条会**吃掉主内容的高度** —— 环形流程被压成扁椭圆（用户反馈的 P5），三栏对比的
-描述被挤成一句。落位由每个版式声明「主内容至少要多宽」：`_MIN_CARD_W` / `_MIN_COL_W` /
-`_MIN_FLOW_W` / `COMPARE_MIN_W` / `LAYER_MIN_W` / `FLOW_CYCLE_MIN_W` / `PANEL_MIN_W` /
-`HIER_MIN_W`；`card_frame()` 统一算、`draw_aux()` 统一画，qc 的 `compare_desc_box` /
-`hierarchy_geom` / `panel_slack` / `table_slack` / `statement_slack` / `flow_linear_geom` /
-`numbered_geom` 全部走它。
+2026-12 改回去的原因：右栏宽 3.55in，再配上 `side` / `insights` / `callout` 的短字段，
+成品几乎每页都是「左主内容 + 右侧两张四字短卡」（关键洞察、作者评价）。左右对等的
+第二块是 `panel_2col`，不是这条栏。
 
-- 右栏：表格 `side`、图表 `insights`、环形流程、≤4 步线性流程、层级堆栈、4 张编号卡
-- 底部：≥5 步线性流程、5-6 张编号卡、三栏对比、层级图、双模块页（后两者本身已横向铺开，
-  或卡片高度贴内容走，让出右栏只会多出纵向留白）
+- `card_frame()` 默认 `place="bottom"`：callout 在底部横条，主内容保持满宽。
+- 只有图示页要点走右栏：`figure_area` 传 `place="rail"`。
+- 表格 `side`、图表 `insights` 仍能画，但 schema / 技能 / 质检都不再要求填写。
+  没写 `insights` 时图表通栏（12.23in），不再画写死的「关键洞察」标题。
+- 不要把 `seminar.yaml` 的 `chartTableRatio` 加回来。那条 60% 占比是模型把其它版式
+  改写成表/图再配右栏的直接原因。
+
+底部横条会吃掉一点主内容高度（环形流程会变扁）。这是接受的代价：短卡右栏比扁一圈更差。
 
 ## 12. 页脚条压扁 + 内容带下沿统一到 `BODY_BOTTOM = 6.80`
 
