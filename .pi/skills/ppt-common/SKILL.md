@@ -1,6 +1,6 @@
 ---
 name: ppt-common
-description: PPT 制作的公共规范（出图通道 / 19 版式字段契约 / Word 读入含 EMF 原样嵌入 / 图标 / 通用质量铁律）。不单独使用 —— 由 ppt-seminar 或 ppt-briefing 引用。
+description: PPT 制作的公共规范（出图通道 / 版式何时用 / 配色与卡片 / 图标 / 质量铁律）。不写流程，流程在 ppt-entry。不单独使用。
 ---
 
 # ppt-common：两个方向共用的公共规范
@@ -8,135 +8,31 @@ description: PPT 制作的公共规范（出图通道 / 19 版式字段契约 / 
 你是**信息架构师**：把文档/思路转成 PPT-DSL（结构化 JSON），交给渲染器出图。
 **内容的选择归你，坐标与配色归渲染器**——你只写语义字段，绝不手写坐标、字号、颜色、x/y/宽高。
 
-**本技能不单独使用。** 先由 `ppt-entry` 定好方向，再加载 `ppt-seminar` 或
-`ppt-briefing`；本文件提供两个方向共用的出图通道、版式契约和通用铁律。
+**本技能不单独使用，也不规定先跑哪一步。** 流程在 `ppt-entry`。
+本文件只回答：图怎么嵌、版式怎么选、字怎么写、配色怎么配。
 
 ## 出图通道（唯一）
 
-- **默认走 `.pi/cli.py`**：一个入口按顺序跑完整条流水线，跳步会被当场拦下
-  （`analyze → outline → budget → 写页 → build`）。
-  `python .pi/cli.py` 不带参数 = 看当前进度与下一步该跑哪条。
-- 一条命令出图：`python .pi/cli.py build <slides_dir> -o <out.pptx> --brief 方向`
-  = 合并 + 质检 + 渲染 + 字体自检（默认原生可编辑图表；要高质感图加 `--chart-mode mpl`）；
-  `--source` 不用写，`.pi/work/analysis.md` 在就自动带上。
-- 只质检不出文件：`python .pi/cli.py check`
-- 单步调试时才拆开敲（都是包模块，**从仓库根**用 `cli.py run engine.<模块>` 运行）：
-  `python .pi/cli.py run engine.render.render <deck.json> -o <out.pptx> --qc` /
-  `python .pi/cli.py run engine.render.merge <slides_dir> <out.json>` /
-  `python .pi/cli.py run engine.dsl.ppt_dsl <deck.json>`（只看 schema）
+- 出图、质检、看进度都走 `ppt-entry` 里的 `.pi/cli.py`。不要在这里另排一套步骤。
 - **禁止**直接调 python-pptx、禁止手写 .pptx XML、禁止 HTML→pptx。
+- 默认图表是原生可编辑的。要高质感位图才加 `--chart-mode mpl`。
 
-### 输入是 Word（`.docx`）时：先跑一次预处理
+### Word 里的修订和图片
 
-```bash
-python .pi/cli.py run engine.ingest.docx_in <输入.docx> -o .pi/work/input.md          # 图片落在 .pi/work/media/
-```
+`analyze` 已经做完预处理，不要自己再跑 `docx_in`。它按「接受所有修订」处理：
+插入保留，删除和批注丢弃。写进 PPT 的是定稿文字。
 
-它一次做完两件事，**别用别的办法凑**：
+图片落在 `.pi/work/media/`，markdown 里留 `![图N](media/NN-xxx.emf)`。排页时用
+`figure`，`image` 指向该文件（路径按 `.pi/` 根解析）。**EMF/WMF 不许转 PNG、不许重绘**
+（转了必糊；渲染器逐字节嵌入）。图找不到时 `--qc` 报 error。
 
-1. **修订记录不呈现**：按「接受所有修订」的口径处理 —— `w:ins`（插入）内容保留、
-   `w:del`（删除）与 `w:moveFrom` 丢弃、批注（`commentRange/Reference`）丢弃，
-   格式修订（`*Change`）忽略。也就是说：**写进 PPT 的是"修订接受后"的定稿文字**。
-2. **图片原样落盘**：`.pi/work/media/NN-<原名>`，并生成 `.pi/work/input.md.manifest.json`
-   （序号 / 格式 / 物理尺寸 / 所在段落）。**EMF / WMF 是矢量图，逐字节原样保留**。
+## 外观
 
-markdown 里图片按原位置留了 `![图N](media/NN-xxx.emf)` 标记，排页时：
-- 用 **`figure` 版式** + `image: ".pi/work/media/NN-xxx.emf"` 把它放上页（路径按 `.pi/` 根解析）；
-- **不许**把 EMF/WMF 转成 PNG 再嵌、不许重绘（转了必糊；渲染器会逐字节原样嵌入，
-  PowerPoint 打开后可无级缩放）。`--qc` 会在图找不到时直接报 error。
+配色和卡片在出图命令里选，不用问用户。`--style` 选一套配色时，卡片按
+`theme.STYLE_CARD_PRESET` 绑定（下表最后一列）。只有用户点名换卡片才传 `--card`。
 
-## 工作流
-
-0. **输入分析（不可跳过）**：读完全部输入资料后，先做一次结构化分析，把资料拆成
-   **章节 → 模块 → 核心结论 → 论据 → 缺口** 五层，写到 `.pi/work/analysis.md`。
-   这是"允许优化总结"的**唯一依据**：分析完就知道每页该讲什么、哪些数字必须上页、
-   哪里缺料要占位。写完**直接排大纲**（不必停下等确认），只在大纲环节让用户过目一次。
-
-   | 章节 | 模块 | 核心结论（一句判断句） | 论据（数字·口径·限定条件） | 缺口 / 建议补充 |
-   |---|---|---|---|---|
-   | 2.1 | 三形态演进 | 交互形态每升一档，自主能力就跃升一级 | 典型代表：早期 ChatGPT / RPA、Zapier / Claude Code；口径：2.1 节原始对比表 | 缺各形态的真实任务完成率 |
-   | 2.1 | 三形态的局限 | 每个阶段的局限正好是下一阶段要解决的问题 | 无记忆无状态 → 预设路径 → 成本与错误累积 | 无 |
-
-   三条硬规则：
-
-   - **一行一个模块**，不许合并；论据列必须带**具体数字、口径与限定条件**
-     （"试点三省存活率 94%"不许写成"存活率 94%"）。
-   - 缺口列写清**缺什么、找谁要**（没有缺口也写"无"）——这一列就是后面
-     「显式占位」的**来源**，页面上缺的料必须能在这一列找到出处。
-   - 分析**允许改写与总结**：把原文的长段落压成一句判断句、合并同类表述都行，
-     但**论据条目一条都不许少**，数字、口径、限定条件一律原样保留。
-
-1. **大纲**：先列每页一句话（第 N 页 = slide_type + 标题）。标题必须是判断句。
-   **大纲先给用户过目**——尤其是研讨型，页数由资料量决定，方向错了返工最贵。
-   **这是全流程唯一一次打断用户**：页数超限要不要拆、讲哪几章、要不要换方向，
-   全都并进这一次问完；问完一路做到交付，中间不再问（回炉是照 qc 报告自己改）。
-   每页的标题与 `summary` 都要能从 `.pi/work/analysis.md` 的某一行找到依据。
-2. **成批生成：一个文件装 5-8 页**（每次 `write_to_file` 都是一次模型往返）——
-   同一章/同一节一次写完，写成 `.pi/work/slides/NN-batch.json`，内容是**数组**：
-
-   ```json
-   [{"slide_type": "numbered_cards", ...}, {"slide_type": "compare_3col", ...}, ...]
-   ```
-
-   **写批次前先出预算表**（大纲定稿后跑一次，整份 deck 共用）：
-
-   ```bash
-   python .pi/cli.py budget
-   ```
-
-   写每一批前先读该批页码对应的预算段：每页**先定条目数再写内容**，定完别改
-   （条目数一变该页全部预算作废）；各字段写到**预算目标的 80~90%**、不低于静态下限。
-   预算数与 `build.py` 校验出自**同一套几何函数**——照预算写校验必放行
-   （`budgets.py --selfcheck` 自证，几何改动后重跑它当回归）。
-
-   `merge.py` / `build.py` 按文件名排序后逐项展开，**一个文件一页的老写法照样能跑**，
-   两种可以混用。为什么必须批：40 页按一页一文件写 = 40 次工具调用 = 40 次往返，
-   而且每次都要带上"已写的页"，越写越慢；一批 6 页只要 7 次。
-   - 一批 5-8 页是经验值：单批输出约 12-20KB；**模型开始截断就降到 3-4 页**，别硬顶。
-   - **范例只在开工时读一次**（`examples-all.json` 已含全部 19 个版式）：只有开一个
-     **新**版式、或对某个版式拿不准时才单独 Read 那一个范例文件，**别每页读一次**。
-   - 一页的素材只从 `.pi/work/analysis.md` 取；**写页时不要回头重读输入原文**
-     （分析表就是摘录结果，确实缺料才回去查那一节）。
-3. **一条命令出图**（合并 + 质检 + 渲染 + 字体自检，别再分三步敲）：
-
-   ```bash
-   python .pi/cli.py build -o .pi/out/<主题>.pptx \
-       --brief seminar --style blue-business --speed slow
-   ```
-
-   - `python .pi/cli.py check` 只质检不落盘：改完页想先看红线时用它。
-   - `--only 3,7` 只渲这几页看版式（页码与整份不一致，**交稿必须整份渲**）。
-   - 报告是紧凑 JSON（`errors` / `warnings`），**直接读 stdout，不要再重定向到
-     qc_report.txt** —— 那是重复产物，还多一次读写。
-   - 渲染很便宜（30 页约 1 秒），贵的是"为了看报告多跑一个回合"——**一批做完再跑一次**。
-4. **回炉（按批重写，不要逐页补丁）**：按报告里的 `slide` / `field` / `code`
-   （`E_QC_ERROR` 是红线、`E_STAGE_STALE` 说明上游改过、`E_WARNINGS_NOT_ZERO` 是慢档未归零）
-   把这一轮点名的问题**一次改完**：直接重写它所在的 `NN-batch.json`（一个文件一次写），
-   比逐页 `replace_in_file` 少 N-1 次往返；只有"改一句话"这种单点微调才用 `replace_in_file`。
-   改完**再跑第 3 步一次**，最多 2 轮。
-   **warning 也要处理**：「加粗跨度过长 / 没有标重点 / 加粗占比过高」说明这一页没有重点，
-   不是噪音——改完再看一次报告。
-
-`deck.json` 的顶层：
-
-```json
-{"title": "主题", "subtitle": "副题", "style": "blue-business", "card": "accent-top",
- "brief": "seminar", "slides": [...]}   # card 可省：省了就用 style 的预设绑定
-```
-
-三个顶层字段各管一件事，互不相干：
-
-- `style` = **配色主题**（5 套，见下）——渲染器坐标与配色；
-- `card` = **卡片长相**（5 种，见下）——只换卡片怎么画，不动任何文字位置；
-- `brief` = **写作方向**（`seminar` 研讨型 / `briefing` 汇报型）——怎么取舍原文。
-
-**两个外观字段都由你自己选，不用问用户**（问一次就多一轮往返）。选完在交付时
-说一句"本份用 xx 风格"，用户不满意一句话就能换。
-
-> **用户侧的"PPT 风格"是一个选项，不是两个**：`--style` 选一套配色时，卡片长相
-> 按 `theme.STYLE_CARD_PRESET` **自动绑定**（下表最后一列就是绑定值）——
-> 25 种组合不该让用户挑。**只有用户明确点名**要换卡片时才额外传 `--card`
-> （显式 `--card` 优先于预设）。
+`style` 是配色，`card` 是卡片怎么画，`brief` 是写作方向。三者互不相干。
+不写 `style` / `card` = 经典藏青 + `flat`。
 
 | 风格 `--style` | 观感 | 适合 | 绑定卡片 |
 |---|---|---|---|
@@ -295,49 +191,28 @@ markdown 里图片按原位置留了 `![图N](media/NN-xxx.emf)` 标记，排页
   没写 `icon` 的块渲染器会按文字自动补一个，所以漏填不会出现"光秃秃的框"，
   但别依赖它。
 
-## 19 个版式 + 字段契约（安全上限 = 超过会被 **schema 动态校验** 拦下）
+## 版式：何时用
 
-| 版式 | 字段与安全长度 |
+字数上限不要背。写之前看 `budgets.md`（目标 80～90%），写之后看校验报错里的「约能写 X 字」。顶格写 schema 的 max_length 是长度返工的来源。密度下限见上面「正文不许精简过头」。
+
+| 版式 | 何时用 |
 |---|---|
-| cover | title 2–24 · en_title≤60 · subtitle≤60 · org≤60 |
-| toc | items 3–6：{no≤2, text 2–20, icon} |
-| section | no≤2 · title 2–20 · subtitle≤60 · icon |
-| statement | title 8–32（判断句）· summary 40–80（标题下总结陈述段）· **body 80–700**（**换行分卡 ≤3 张**；**每张卡的首句 ≤16 字会自动提为卡头标题行**——可扫读的组标题，所以首句要写成判断句；首句更长的卡退回关键句流；长文标 ≥2 处 `**关键短语**：`）· highlight{label≤12, value≤30, desc≤80} · points 0–4{label 2–8, text 6–44} · footer_note≤64。**这是最后兜底**：内容能分组走 key_groups、能对比走 compare/panel、有序走 flow/timeline |
-| compare_3col | title 6–32 · summary 40–80 · **columns 3–4**{label≤10, tag 2–14, **desc 20–220**（随栏数/页头结论段/要点数浮动，写前查预算表）, points 0–4 每条≤14, metaphor 4–30, icon} · **不支持 callout**（会砍掉每栏描述容量，写 footer_note 收尾）· footer_note≤64 |
-| numbered_cards | title 6–32 · summary 40–80 · **cards 4–8**{no≤2, **name 2–20（判断句/带数字的结论；5-6 张卡 ≤10 字，7-8 张卡不画图标可写满）**, sub 2–32（**可选**）, **desc 20–240**（随卡数与带不带辅区浮动，写前查预算表）, icon} · **callout 0–4 / footer_note≤64（二选一）** |
-| layered_stack | title 6–32 · summary 40–80 · **layers 3–12**{label 2–14, **desc 15–180**（随层数浮动，写前查预算表）, tags 0–3 每个≤8, icon} · **callout 0–4** · footer_note≤64 |
-| flow | title 6–32 · summary 40–80 · **steps 3–12**{label 2–10, desc 10–80, icon}（**>6 步自动排成两行折返**，一页装下、别删步骤）· **callout 0–4** · loop_note≤60 |
-| hierarchy | title 6–32 · summary 40–80 · root 2–20 · **nodes 2–8**{label 2–12, desc 6–**100**（随子模块个数变窄，写前查预算表）, icon} · mode: contain/progressive · **callout 0–4** · footer_note≤64 |
-| table | title 4–32 · summary 40–80 · headers 2–6 · **rows 1–12**（行高按行数自动压紧；每行长度=headers；单元格按列容量，超 2 倍容量会被点名）· **side 0–4{label≤12, value≤18, text≤60, icon}**（右侧辅区，填了它表格自动收窄）· note≤120 · hero_col（可选，填表头文字 → 该列整列加底色强调） |
-| chart | title 6–32（判断句）· summary 40–80 · chart{type: column/bar/line/pie/doughnut/radar, categories 2–10, series 1–3, unit≤6} · insights 2–4{text 8–70, icon} · **detail_headers 2–4 + detail_rows 0–10**（图表下方明细表，数据点 ≤5 时必填）· footer_note≤64 |
-| panel_2col | title 6–32（判断句）· summary 40–80 · panels = 2{label 2–14, **summary 16–110**（模块顶部总结陈述段）· icon · points 0–6 每条≤44 **或** headers 0–4 + rows 0–6（迷你明细表）· 二者至少一个} · **callout 0–4** · footer_note≤64 |
-| figure | title 6–32（判断句）· summary 40–80 · **image**（png/jpg/**emf/wmf**，路径按 `.pi/` 根解析；Word 里的图先跑 `.pi/engine/ingest/docx_in.py` 抽到 `.pi/work/media/`）· caption≤140（图注，一句话说清图在证明什么）· points 0–3 每条≤44（右侧纵栏）· footer_note≤64 |
-| timeline | title 6–32（判断句）· summary 40–80 · **milestones 3–12**{label 2–14, time≤12（时间标注，可选）, **desc 10–120**（随节点数浮动，≥7 个自动改竖排；写前查预算表）, icon} · **callout 0–4** · footer_note≤64（时序/里程碑语义用，事件沿中轴上下交替；步骤判定/分支仍用 flow） |
-| funnel | title 6–32（判断句）· summary 40–80 · **stages 3–8**{label 2–10, value≤10（该层数量，大字）, **desc 10–100**（口径/转化率/流失原因，相邻两层一除就是转化率）, icon} · **callout 0–4** · footer_note≤64（转化/衰减语义用，层层收窄） |
-| matrix | title 6–32（判断句）· summary 40–80 · **col_labels 2–4** 每个≤8 · **rows 2–4**{label≤8, cells 数=列数{title 2–16, desc 4–90, icon}} · footer_note≤64（两维交叉分类用，grid_2x2 的 m×n 泛化；不支持 callout） |
-| grid_2x2 | title 6–32（判断句）· summary 40–80 · **四方格固定 2×2**{title 2–12, **value≤14**（核心指标，18pt 大字，必须有数字）, desc≤60（一句话说明）, icon} · footer_note≤64（四象限/SWOT/重要-紧急矩阵用；不支持 callout） |
-| key_groups | title 6–32（判断句）· summary 40–80 · **groups 2–4**{title 2–18（判断句/带重点，别用纯名词）, **points 2–6** 每条 4–60（「结论 + 数字/口径」）, icon} · **callout 0–4** · footer_note≤64（**平行主题组**的正身：分组但不对比、成组但没顺序；statement 的前置选项） |
-| end | title≤20 · sections≤4{heading≤20, text≤200} · contact≤80。**4 段各 200 字会撑出画布**（纵向预算 2.95→6.80in 是硬的）：结尾页 2~3 段就够 |
-
-**容量是动态算出来的，不背数字**：同一个 `desc` 字段，4 张卡时可写 240 字、
-8 张卡带辅区只有 90 字——动态数字有两个出处、**同一套几何**：
-- **写之前**：预算表（`budgets.py`，见工作流第 2 步）逐页下发，按它写
-  （目标 80~90%）——照预算写校验必放行；
-- **写之后**：`--qc` 报「这个框约能写 X 字」——回炉时以它为准。
-- schema 的 `max_length`（上表）是**最宽松情形**的兜底值，顶格写它就是
-  长度类返工的来源；"写满比写短安全"指的是**下限**（密度红线）方向，
-  不是顶格写静态上限。
-
-**下限也是硬指标**（对应"-qc 点名"）：statement.body ≥ 150、compare 每栏 desc ≥ 45、
-numbered_cards 每卡 desc ≥ 40、layered_stack 每层 desc ≥ 30、flow 每步 desc ≥ 16、
-hierarchy 每个 node.desc ≥ 20、`panel_2col` 每个模块 summary ≥ 16、
-timeline 每个节点 desc ≥ 25、funnel 每层 desc ≥ 20、matrix 每格 desc ≥ 15、
-key_groups 每条要点 ≥ 8。
-**写到接近上限、不要贴着下限**，下限只是"精简过头"的红线。
-
-**compare_3col 的 desc 另有一条动态上限**：它取决于本页 `summary` 几行、这一栏有几条
-`points`（描述下面还要摆要点和比喻条）。页头结论段越长、要点越多，描述能写的字越少，
-实测 80~260 字之间浮动。拿不准就少写描述、把内容放 `points` 里，`--qc` 会给准确数字。
+| cover / toc / section / end | 封面、目录、章扉、结尾。目录一页 3–6 章，多了再写一页。结尾 2～3 段，四段长文会撑出画布 |
+| statement | 最后兜底：结论 + 论证。能分组用 key_groups，能对比用 compare / panel，有先后用 flow / timeline |
+| key_groups | 平行分组：不成对比、也没有顺序 |
+| compare_3col | 3～4 栏对比。不支持 callout，用 footer_note 收尾。栏描述能写多少随结论段和要点变化，拿不准就把内容放 points |
+| numbered_cards | 4～8 个并列要点。callout 与 footer_note 二选一 |
+| layered_stack | 下层支撑上层 |
+| flow | 先后、阶段、管道、决策。迭代要写 loop_note。超过 6 步自动折成两行，不要删步骤 |
+| hierarchy | 包含用 contain，递进用 progressive |
+| timeline | 时序、里程碑。步骤和分支仍用 flow |
+| funnel | 转化、层层变少 |
+| table | 明细、口径。右侧要点用 side |
+| chart | 数值、趋势。数据点 ≤5 时必须补明细表 |
+| panel_2col | 一页两块，左右并排。每块要有顶部总结段，再加要点或迷你表 |
+| figure | 原文已有的图（含 emf/wmf）。路径按 `.pi/` 根 |
+| matrix | 两维交叉。不支持 callout |
+| grid_2x2 | 四象限。每格必须有数字 |
 
 ## 图标
 
@@ -367,18 +242,10 @@ key_groups 每条要点 ≥ 8。
   （都是系统自带，仓库不带字体包）。别去改字号字体、别提"换成某字体"这类建议 ——
   字体是外观主题的一部分，改它要改 `.pi/engine/render/theme.py`，不是改 deck.json。
 - **放不下是拆页，不是删原文数字或限定条件。**
-- 命令失败先读报错再改，禁止盲目重试超过 2 次。
+- 命令失败先读 `RESULT` 的 `hint` 再改。回炉轮次见 `ppt-entry`，不要为了读懂报错去翻引擎源码。
 
-## 范例：开工读一次 `examples-all.json`
+## 范例
 
-`examples-all.json` 是 19 个版式范例**合并成的整份参考 deck**（19 页），
-每个版式的写法（判断句标题、关键句、`**关键短语**：`、密度、图标、收尾）都在里面。
-**开工时一次读完它**，按版式对号入座；要抠某个版式的细节再单独读 `examples/NN-*.json`
-（**只在开新版式、或拿不准时才读**——它不是每页的必读项，见工作流第 2 步）。
+写法拿不准时，读 `examples/` 里**这一个版式**的 `NN-*.json`。不要开工就把 `examples-all.json` 整份读进上下文，也不要每写一页读一次。
 
-> 不要"生成一页就读一个范例文件"：40 页 deck 会白搭 40 次读盘与上下文，明显拖慢出稿。
-> `examples/` 目录本身也可以随时合并成整份（改动范例后重生成）：
->
-> ```bash
-> python .pi/cli.py run engine.render.merge .pi/skills/ppt-common/examples .pi/skills/ppt-common/examples-all.json --title "版式范例合集"
-> ```
+合集是生成物，别手改。改了某个 `examples/NN-*.json` 之后跑 `python .pi/tools/gen_examples.py`。

@@ -1,7 +1,7 @@
 # 渲染器 / 规则的坑位清单
 
 > **这份文件是给「改渲染器、改规则」的人看的**（人或 AI）。**生成 PPT 时不需要读** ——
-> 生成时只读 `.pi/skills/ppt-entry.md` → `ppt-common` → 方向技能 → `examples-all.json`。
+> 生成时只读 `.pi/skills/ppt-entry.md` → `ppt-common` → 一个方向技能。范例按需读单页，不要整份读 `examples-all.json`。
 >
 > 规则分三层，各自只放该放的东西：**判据（schema 上限 / 几何函数）在代码里、
 > 机检阈值在 `.pi/briefs/*.yaml` 的 `check` 段、写作规范在 `.pi/skills/*.md`** ——

@@ -107,8 +107,9 @@ def main() -> int:
     _check("研讨型/汇报型都在", {"seminar", "briefing"} <= set(names), f"实际 {names}")
     for n in names:
         b = briefs.load(n)
-        _check(f"{n} 有 label/writing/check", bool(b.get("label") and b.get("writing")
-                                                   and b.get("check")))
+        _check(f"{n} 有 label/check/speed，且不再带 writing",
+               bool(b.get("label") and b.get("check") and b.get("speed"))
+               and not (b.get("writing") or "").strip())
 
     print("== 1. 汇报型：页数不设上限，超过 30 页才先问用户 ==")
     r = qc.check(validate_dict(_deck("briefing", 20)))
@@ -211,12 +212,12 @@ def main() -> int:
 
     print("== 11. 方向规约覆盖新密度规则（并页 / 左右分置 / 正文下限）==")
     for n in briefs.available():
-        # 2026-09 起 `writing:` 只留方向要点，完整规范在方向 SKILL.md —— 两者合起来看，
-        # 这样"规则被删掉"仍然会被这条用例拦住，同时不必在两个文件里重复同一段话。
+        # 写作散文只在方向 SKILL.md。yaml 不再有 writing 段。
         b = briefs.load(n)
         skill = b.get("skill") or ""
-        text = briefs.writing_of(n) + (
-            (REPO / skill).read_text(encoding="utf-8") if skill else "")
+        text = (REPO / skill).read_text(encoding="utf-8") if skill else ""
+        _check(f"{n} 的 yaml 不再重复写作散文",
+               not (b.get("writing") or "").strip(), "writing 段应删除")
         _check(f"{n} 规定「内容太少就并页 / 左右分置」",
                ("并页" in text) and ("panel_2col" in text), text[:80])
         _check(f"{n} 规定「正文不许精简过头」",
@@ -250,8 +251,8 @@ def main() -> int:
         _check(f"{n} 慢档要求 warning 归零、快档不要求",
                slow["requireZeroWarnings"] and not fast["requireZeroWarnings"],
                f"{slow} / {fast}")
-        _check(f"{n} 慢档评审大纲 + 骨架预览，快档都跳过",
-               slow["reviewOutline"] and slow["skeletonPreview"]
+        _check(f"{n} 慢档评审大纲，两档都不做骨架预览",
+               slow["reviewOutline"] and not slow["skeletonPreview"]
                and not fast["reviewOutline"] and not fast["skeletonPreview"],
                f"{slow} / {fast}")
         _check(f"{n} 慢档自动带备注、快档不带",

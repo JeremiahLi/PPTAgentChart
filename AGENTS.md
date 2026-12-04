@@ -4,6 +4,24 @@
 高信息密度、图表丰富的 .pptx。出图唯一通道是 `.pi/engine/`（PPT-DSL 结构化 JSON → pptx），
 **禁止手写 python-pptx / OOXML**。
 
+## 出了问题改哪一份
+
+生成 PPT 时模型只读前四行。同一条规则只留一个正文，其余写指针。
+
+| 改什么 | 只改这一份 |
+|---|---|
+| 先跑哪一步、慢档停不停、回炉几轮 | `.pi/skills/ppt-entry.md` |
+| 研讨型能不能删论据、汇报型怎么砍 | `.pi/skills/ppt-seminar/SKILL.md` 或 `ppt-briefing/SKILL.md` |
+| 版式何时用、标题和密度铁律、图标、配色 | `.pi/skills/ppt-common/SKILL.md` |
+| 页数提醒线、图表占比、warning 是否必须归零 | `.pi/briefs/seminar.yaml` 或 `briefing.yaml` 的 `check` / `speed` |
+| 字段是否合法、长度上限 | `.pi/engine/dsl/ppt_dsl.py`（技能里不抄数字） |
+| 这一页能写多少字 | 跑出来的 `.pi/work/budgets.md`（几何在 `geom.py`） |
+| 画错、溢出、字体 | `.pi/docs/pitfalls.md`，然后改 `engine/render/` |
+| `/ppt` 怎么触发 | `.pi/prompts/ppt.md`（只指向 entry） |
+| 装依赖、统计上报 | `.pi/docs/deploy.md`、`.pi/docs/stats-reporting.md` |
+
+`.pi/docs/archive/` 是已落地的评估记录，生成和改代码都不要按它动手。
+
 ## 目录（2026-11-25 起）
 
 ```
@@ -73,17 +91,13 @@ python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine
 
 - **三个用户维度 + 默认值**（`build --brief / --style / --speed`）：
   **类型 = 研讨型 · 全量详实**、**风格 = 经典藏青**、**速度 = 慢**。
-  用户没提就按默认走、提了才切换，**不要逐项追问**（每问一次一轮往返）。
-  风格已绑定卡片长相，用户不点名就不用传 `--card`。详见 `ppt-entry` 第 0 步。
-- **触发入口 + 工作流**：`.pi/skills/ppt-entry.md` + `/ppt <文档>`（`.pi/prompts/ppt.md`）。
-  需求澄清 → **输入分析**（`.pi/work/analysis.md`，骨架由 `plan --emit-analysis` 生成，
-  只补结论/缺口两列）→ 大纲（**唯一停下来让用户过目的环节**）→
-  **成批生成（一个文件 5-8 页）** → `build` 一条命令出图 → 回炉 → 交付。
-  "标题即结论 / 图示优先 / 信息密度 / 结论段硬指标"这些铁律在 `ppt-entry` + `ppt-common`。
-- **公共规范 + 范例**：`.pi/skills/ppt-common/SKILL.md`（出图通道 / 19 版式契约 / Word 读入 /
-  图标 / 通用铁律）+ `examples-all.json`（**19 版式合集，开工读一次**）。
-  **合集是生成物**：源是 `examples/NN-*.json`，改完跑 `python .pi/tools/gen_examples.py`，
-  别手改合集（`--check` 只比对）。**范例是最低质量线**，密度只能更高不能更低。
+  用户没提就按默认走、提了才切换，**不要逐项追问**。
+  风格已绑定卡片长相，用户不点名就不用传 `--card`。触发词在 `ppt-entry`。
+- **流程只在** `.pi/skills/ppt-entry.md`（`/ppt` 只指向它）。铁律在 `ppt-common`，
+  方向取舍在 `ppt-seminar` 或 `ppt-briefing`，二选一。
+- **范例**：源是 `.pi/skills/ppt-common/examples/NN-*.json`，合集 `examples-all.json`
+  由 `python .pi/tools/gen_examples.py` 生成，别手改合集。写页时按需读单个版式，
+  不要整份读入。密度只能比范例更高。
 - **两个写作方向技能**：`ppt-seminar`（研讨型）、`ppt-briefing`（汇报型）。**二选一**。
 - **运行环境**：内网部署、不可联网的私有模型，全程中文（简体）。
 - **字体**：中文微软雅黑 + 西文 Times New Roman，只用 Windows 自带字体，
@@ -154,7 +168,7 @@ python-pptx（OOXML 自己解 zip），**整份拷到别的 agent 的 `.pi/exten
 **28 条坑位 + 关键长度陷阱摘要**全在那份文件里，每条写清"错在哪、现在怎么做、为什么别改回去"。
 
 - **改渲染器 / 改规则之前**先扫一遍，尤其别把修好的坑改回去。
-- **生成 PPT 时不需要读它** —— 生成只读 `ppt-entry` → `ppt-common` → 方向技能 → `examples-all.json`。
+- **生成 PPT 时不需要读它** —— 生成只读 `ppt-entry` → `ppt-common` → 一个方向技能。范例按需单页读。不要读 `docs/archive/`。
 - 规则分三层：**判据在代码里、机检阈值在 `briefs/*.yaml`、写作规范在 `.pi/skills/*.md`**，
   同一句话不要在三处都写（历史上"12 版式""60~140 字"就是这么漂移的）。
 

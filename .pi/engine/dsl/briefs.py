@@ -5,9 +5,10 @@
 而在「怎么取舍原文」：研讨型逐条摆全、缺口明写；汇报型一页一个主张、
 结论先行。所以这层是策略数据，不是渲染配置。
 
-新增一个方向 = 往 `.pi/briefs/` 里放一个 yaml，零代码改动：
-  - `writing` 段给 Agent 读（开工前 Read 一次，按它选内容、定页数）
-  - `check`  段给 qc 读（页数区间、每页论据上限、标题禁用词）
+新增一个方向 = 往 `.pi/briefs/` 里放一个 yaml，再配一份方向技能，零渲染代码改动：
+  - `check` 段给 qc 读（页数区间、每页论据上限、标题禁用词）
+  - `speed` 段给 Agent 读（大纲停不停、回炉几轮、warning 要不要归零）
+  - 写作散文不放这里。流程在 ppt-entry，取舍在方向技能。
 
 渲染器不消费 brief 的版式，只消费它的红线 —— 改这里不会改外观。
 """
@@ -45,7 +46,7 @@ def load(name: str) -> dict:
 
 
 def writing_of(name: str) -> str:
-    """方向里的写作规范正文（给 Agent 读）。"""
+    """兼容旧调用。写作散文已从 yaml 删除，正常返回空串。"""
     return (load(name).get("writing") or "").strip()
 
 
@@ -53,7 +54,7 @@ def writing_of(name: str) -> str:
 # `speed:` 段、或只覆盖了其中几个键时，缺的键从这里补。
 DEFAULT_SPEED = "slow"
 _SPEED_FALLBACK = {
-    "slow": {"reviewOutline": True, "skeletonPreview": True,
+    "slow": {"reviewOutline": True, "skeletonPreview": False,
              "requireZeroWarnings": True, "maxRefineRounds": 3, "notes": True},
     "fast": {"reviewOutline": False, "skeletonPreview": False,
              "requireZeroWarnings": False, "maxRefineRounds": 1, "notes": False},
@@ -63,9 +64,9 @@ _SPEED_FALLBACK = {
 def speed_of(name: str | None, speed: str = DEFAULT_SPEED) -> dict:
     """方向在该速度档下的流程约定。
 
-    `requireZeroWarnings` 由 `build.py` 消费（决定退出码 3），其余三项给 Agent 读
-    （大纲给不给用户过目、要不要骨架预览、回炉几轮）。方向名不存在时回退默认值
-    —— 速度档不该因为 yaml 少写一段就让整份 deck 出不来。
+    `requireZeroWarnings` 由 `build.py` 消费（决定慢档是否要求 warning 归零），
+    其余给 Agent 读（大纲给不给用户过目、回炉几轮）。`skeletonPreview` 两档都是
+    false：不再为了钉页序多渲一版。方向名不存在时回退默认值。
     """
     base = dict(_SPEED_FALLBACK.get(speed, _SPEED_FALLBACK[DEFAULT_SPEED]))
     if not name:
