@@ -47,6 +47,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -130,6 +131,150 @@ STAGES = [
           produces=(ART_OUT,)),
 ]
 BY_KEY = {s.key: s for s in STAGES}
+
+# 当前任务目录。旧任务若只有 .pi/work/state.json、没有 current.json，仍用 .pi/work。
+# analyze 换了源文件路径就另开 .pi/work/runs/<slug>/，不碰上一份。
+_PTR = PI_ROOT / "work" / "current.json"
+_LEGACY_STATE = PI_ROOT / "work" / "state.json"
+_WORK = {"root": ".pi/work", "slug": None, "legacy": True}
+
+
+def _read_ptr() -> dict | None:
+    if not _PTR.exists():
+        return None
+    try:
+        data = json.loads(_PTR.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) and data.get("root") else None
+
+
+def _write_ptr(slug: str, root: str, source: Path) -> None:
+    _PTR.parent.mkdir(parents=True, exist_ok=True)
+    _PTR.write_text(json.dumps({
+        "slug": slug, "root": root, "source": str(source.resolve()),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _apply_root(root: str, slug: str | None, legacy: bool) -> None:
+    """把产物路径指到当前任务目录。Stage.produces 在 import 时写死了旧路径，这里改掉。"""
+    global STATE, ART_INPUT, ART_ANALYSIS, ART_OUTLINE, ART_BUDGETS, ART_SLIDES, ART_MEDIA
+    _WORK["root"] = root
+    _WORK["slug"] = slug
+    _WORK["legacy"] = legacy
+    ART_INPUT = f"{root}/input.md"
+    ART_ANALYSIS = f"{root}/analysis.md"
+    ART_OUTLINE = f"{root}/outline.json"
+    ART_BUDGETS = f"{root}/budgets.md"
+    ART_SLIDES = f"{root}/slides"
+    ART_MEDIA = f"{root}/media"
+    STATE = REPO / root / "state.json"
+    BY_KEY["analyze"].produces = (ART_ANALYSIS,)
+    BY_KEY["outline"].produces = (ART_OUTLINE,)
+    BY_KEY["budget"].produces = (ART_BUDGETS,)
+    BY_KEY["slides"].produces = (ART_SLIDES,)
+
+
+def _slug_for(source: Path) -> str:
+    stem = re.sub(r"[^\w\-]+", "-", source.stem, flags=re.UNICODE).strip("-")[:40] or "run"
+    dest = PI_ROOT / "work" / "runs" / stem / "state.json"
+    if not dest.exists():
+        return stem
+    try:
+        old = json.loads(dest.read_text(encoding="utf-8"))
+        recorded = ((old.get("stages") or {}).get("analyze") or {}).get("inputs", {}).get("source", {})
+        recorded_path = recorded.get("path")
+        if recorded_path and _abs(recorded_path).resolve() == source.resolve():
+            return stem
+    except Exception:
+        pass
+    digest = hashlib.sha256(str(source.resolve()).encode("utf-8")).hexdigest()[:6]
+    return f"{stem}-{digest}"
+
+
+def _bind_saved(run: str | None = None) -> None:
+    """按 --run / current.json / 旧 state.json 选定目录。还没有任务时先停在 .pi/work。"""
+    if run:
+        slug = re.sub(r"[^\w\-]+", "-", run, flags=re.UNICODE).strip("-")[:40] or "run"
+        root = f".pi/work/runs/{slug}"
+        _apply_root(root, slug, False)
+        return
+    ptr = _read_ptr()
+    if ptr:
+        _apply_root(ptr["root"], ptr.get("slug"), False)
+        return
+    if _LEGACY_STATE.exists():
+        _apply_root(".pi/work", None, True)
+        return
+    _apply_root(".pi/work", None, True)
+
+
+def _recorded_source() -> Path | None:
+    rec = (load_state()["stages"].get("analyze") or {}).get("inputs", {}).get("source")
+    if not rec or not rec.get("path"):
+        return None
+    return _abs(rec["path"]).resolve()
+
+
+def _open_run(source: Path) -> bool:
+    """源文件路径和当前任务不同时另开目录。返回是否换了目录。"""
+    source = source.resolve()
+    recorded = _recorded_source()
+    ptr = _read_ptr()
+    if recorded is None and ptr is None and not _LEGACY_STATE.exists():
+        slug = _slug_for(source)
+        root = f".pi/work/runs/{slug}"
+        _apply_root(root, slug, False)
+        _write_ptr(slug, root, source)
+        print(f"任务目录  {root}")
+        return True
+    if recorded is not None and recorded != source:
+        old = _WORK["root"]
+        slug = _slug_for(source)
+        root = f".pi/work/runs/{slug}"
+        _apply_root(root, slug, False)
+        _write_ptr(slug, root, source)
+        print(f"新任务目录  {root}")
+        print(f"  上一份留在 {old}，不必处理它的过期状态")
+        return True
+    if ptr is None and not _WORK["legacy"]:
+        _write_ptr(_WORK["slug"] or _slug_for(source), _WORK["root"], source)
+    return False
+
+
+def _merge_filled_analysis(old: str, new: str) -> str:
+    """重切骨架时按「章节 + 模块」把已写的结论、缺口抄回去。"""
+    def rows(text: str) -> dict[tuple[str, str], list[str]]:
+        found = {}
+        for line in text.splitlines():
+            if not line.startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) < 5 or cells[0] in ("章节", "") or set(cells[0]) <= set("-: "):
+                continue
+            if all(set(c) <= set("-: ") or c == "" for c in cells):
+                continue
+            found[(cells[0], cells[1])] = cells
+        return found
+
+    previous = rows(old)
+    if not previous:
+        return new
+    out = []
+    for line in new.splitlines():
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            prev = previous.get((cells[0], cells[1])) if len(cells) >= 5 else None
+            if prev:
+                if prev[2] and not prev[2].startswith("待补") and prev[2] != cells[2]:
+                    cells[2] = prev[2]
+                if prev[4] and prev[4] not in ("无",) and not prev[4].startswith("待补") and prev[4] != cells[4]:
+                    cells[4] = prev[4]
+                line = "| " + " | ".join(cells) + " |"
+        out.append(line)
+    if new.endswith("\n"):
+        return "\n".join(out) + "\n"
+    return "\n".join(out)
 
 
 # --------------------------------------------------------------------------
@@ -313,7 +458,7 @@ def upstream_issues(key: str) -> tuple[list[dict], list[dict]]:
                 "stage": name,
                 "label": BY_KEY[name].label,
                 "message": f"上游「{BY_KEY[name].label}」的输入已变，结论过期",
-                "hint": next_cmd(name),
+                "hint": stale_hint(name),
             })
         elif s == "failed":
             target.append({
@@ -338,9 +483,18 @@ def next_cmd(key: str) -> str:
         "analyze": "python .pi/cli.py analyze <源文件.docx|.md>",
         "outline": "python .pi/cli.py outline --title \"主题\"",
         "budget": "python .pi/cli.py budget",
-        "slides": "按 ppt-common 第 2 步写 .pi/work/slides/*.json（一个文件 5-8 页）",
+        "slides": f"写 {ART_SLIDES}/*.json（一个文件 5-8 页，数组）",
         "build": "python .pi/cli.py build -o .pi/out/<主题>.pptx",
     }.get(key, f"python .pi/cli.py {key}")
+
+
+def stale_hint(name: str) -> str:
+    """过期时告诉模型该重跑哪一步。补过的分析表不要靠重跑 analyze 来“刷新”。"""
+    cmd = next_cmd(name)
+    if name == "analyze":
+        return (f"源文件变了才重跑 `{cmd}`。重跑会按「章节+模块」保留已写的结论和缺口。"
+                "源文件没变、只是补过分析表时，不要跑 analyze，直接跑 outline。")
+    return f"重跑 `{cmd}`。不要退回去重跑 analyze，那会按源文件重切分析表。"
 
 
 def last_out() -> str:
@@ -383,7 +537,7 @@ def _pad(s: str, width: int) -> str:
 
 def emit(ok: bool, stage: str, **extra) -> None:
     """末行 RESULT：ensure_ascii 让 GBK 管道也能无损解析（沿用 build.py 的做法）。"""
-    payload = {"ok": ok, "stage": stage, "at": now(), **extra}
+    payload = {"ok": ok, "stage": stage, "at": now(), "work": _WORK["root"], **extra}
     print("RESULT " + json.dumps(payload, ensure_ascii=True))
 
 
@@ -423,7 +577,8 @@ def run_child(script_key: str, argv: list[str], *, dry: bool = False, quiet: boo
     _pp = str(PI_ROOT)
     if os.environ.get("PYTHONPATH"):
         _pp = _pp + os.pathsep + os.environ["PYTHONPATH"]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONPATH=_pp)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONPATH=_pp,
+               PPT_WORK=_WORK["root"])
     t0 = time.perf_counter()
     proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env)
@@ -517,6 +672,8 @@ def _check_artifact(stage: str, paths, force: bool) -> tuple[bool, list[dict]]:
 # --------------------------------------------------------------------------
 def cmd_status(a) -> int:
     print(f"仓库  {REPO}")
+    label = _WORK["slug"] or ("旧布局" if _WORK["legacy"] else "-")
+    print(f"当前任务  {label}  {_WORK['root']}")
     print(f"状态  {_rel(STATE)}" + ("" if STATE.exists() else "（还没跑过任何阶段）"))
     print()
     rows = pipeline_rows()
@@ -564,6 +721,10 @@ def cmd_analyze(a) -> int:
         return fail("analyze", "E_USAGE", "--emit-analysis 的输入不能是 analysis.md 本身",
                     hint="给它原文或 docx；分析表已存在就直接跑 outline")
 
+    src = src.resolve()
+    if not a.dry_run and not a.run:
+        _open_run(src)
+
     ok, errors, warns = _gate("analyze", a.force)
     if not ok:
         return fail("analyze", errors[0]["code"], errors[0]["message"],
@@ -585,6 +746,21 @@ def cmd_analyze(a) -> int:
     else:
         body_in = str(src)
 
+    recorded = (load_state()["stages"].get("analyze") or {}).get("inputs", {}).get("source") or {}
+    analysis_path = _abs(ART_ANALYSIS)
+    same_source = (recorded.get("sha") and recorded.get("sha") == sha_path(src)
+                   and recorded.get("path") and _abs(recorded["path"]).resolve() == src)
+    if (same_source and analysis_path.exists() and not a.refresh_analysis and not a.dry_run):
+        print(f"源文件未变，保留 {ART_ANALYSIS}，不重新切骨架。")
+        print("下一步跑 outline。只补过结论或缺口时不要重跑 analyze。")
+        emit(True, "analyze", artifacts=[ART_ANALYSIS], kept=True, warnings=warns,
+             next={"stage": "outline", "cmd": next_cmd("outline")})
+        return 0
+
+    old_analysis = ""
+    if analysis_path.exists() and not a.dry_run:
+        old_analysis = analysis_path.read_text(encoding="utf-8")
+
     # ② 分析表骨架：章节/模块/论据/数字自动填，结论与缺口留给人/模型补
     print("② 生成分析表骨架（结论 / 缺口两列待补）")
     code, child, elapsed = run_child("plan", [body_in, "--emit-analysis", ART_ANALYSIS],
@@ -601,6 +777,12 @@ def cmd_analyze(a) -> int:
     if not good:
         return fail("analyze", "E_NO_ARTIFACT", art_err[0]["message"], hint=art_err[0]["hint"],
                     ran=True)
+
+    if old_analysis:
+        merged = _merge_filled_analysis(old_analysis, analysis_path.read_text(encoding="utf-8"))
+        if merged != analysis_path.read_text(encoding="utf-8"):
+            analysis_path.write_text(merged, encoding="utf-8")
+            print("  已按章节+模块保留原先写好的结论和缺口")
 
     record("analyze", inputs, [ART_ANALYSIS],
            elapsed, {"source": str(src), "title": a.title})
@@ -726,7 +908,10 @@ def _run_build(a, *, check: bool) -> int:
         print(f"  ! {w['message']} —— {w.get('hint', '')}", file=sys.stderr)
 
     out = a.out or (".pi/out/_check.pptx" if check else ART_OUT)
-    code, child, elapsed = run_child("build", _build_argv(a, out=out, check=check),
+    argv = _build_argv(a, out=out, check=check)
+    if check and not getattr(a, "full_report", False):
+        argv.append("--issues-only")
+    code, child, elapsed = run_child("build", argv,
                                      dry=a.dry_run, quiet=a.quiet)
     if a.dry_run:
         emit(True, stage, dry_run=True, warnings=warns)
@@ -736,17 +921,16 @@ def _run_build(a, *, check: bool) -> int:
     child_ok = child.get("ok", code == 0)
     if code != 0 or not child_ok:
         reason = child.get("reason") or ("runtime_error" if code != 0 else "unknown")
-        hint = "按上面报告里的 slide/field 逐条改，改完重跑"
+        hint = "按 issues 里的 file/item/field 改那一个 batch，改完再跑 check"
         if reason == "warnings_not_zero":
-            # 这里的 warnings 字段是入口层的上游告警；deck 自己的 warning 清单只在
-            # 上面那行紧凑报告里。不点明的话，模型会以为"只差几条 untracked 告警"
-            # 直接 --force 放行，把真正的内容问题漏掉。
+            # 这里的 warnings 字段是入口层的上游告警；deck 自己的问题在 issues 里。
             n = child.get("warnings")
-            hint = (f"deck 还有 {n} 条 warning 未归零（清单在上面的报告里，按 slide/field 改）；"
-                    "本 RESULT 的 warnings 只列入口层告警，不是 deck 的")
+            hint = (f"deck 还有 {n} 条 warning 未归零。按 RESULT.issues 的 file/item/field "
+                    "改那一个 batch，不要重读整份报告，也不要重跑 analyze。")
         return fail(stage, _map_reason(reason),
                     f"未通过：{reason}", hint=hint,
-                    warnings=warns, details=child.get("errors"), child_reason=reason, ran=True)
+                    warnings=warns, details=child.get("errors"),
+                    issues=child.get("issues"), child_reason=reason, ran=True)
 
     if not check:
         good, art_err = _check_artifact("build", [out], a.force)
@@ -812,6 +996,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--quiet", "-q", action="store_true", help="不转发子进程输出")
     common.add_argument("--force", action="store_true", help="忽略上游缺口（写进 RESULT 可追溯）")
     common.add_argument("--dry-run", action="store_true", help="只打印将执行的命令，不跑不写状态")
+    common.add_argument("--run", default=None, help="任务目录名，产物写到 .pi/work/runs/<名称>/")
 
     ap = argparse.ArgumentParser(
         prog="cli.py",
@@ -826,6 +1011,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("analyze", parents=[common], help="Word 预处理 + 分析表骨架")
     p.add_argument("source", help="源文件（.docx / .doc / .md）")
     p.add_argument("--title", default=None, help="deck 标题（只记进状态，供 outline 用）")
+    p.add_argument("--refresh-analysis", action="store_true",
+                   help="源文件未变也重切分析表骨架（仍按章节+模块保留已写的结论和缺口）")
     p.set_defaults(func=cmd_analyze)
 
     p = sub.add_parser("outline", parents=[common], help="分析表 → 结构化大纲")
@@ -838,7 +1025,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_budget)
 
     def add_build_args(p):
-        p.add_argument("--slides", default=ART_SLIDES, help=f"slides 目录（默认 {ART_SLIDES}）")
+        p.add_argument("--slides", default=None, help="slides 目录（默认当前任务的 slides/）")
         p.add_argument("-o", "--out", default=None, help=f"输出 pptx（默认 {ART_OUT}）")
         p.add_argument("--brief", default=None)
         p.add_argument("--title", default=None, help="deck 标题（缺省取封面页 title）")
@@ -857,6 +1044,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("check", parents=[common], help="只质检，不出文件")
     add_build_args(p)
+    p.add_argument("--full-report", action="store_true",
+                   help="打印完整质检 JSON。默认只列有问题的页")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("build", parents=[common], help="合并 + 质检 + 渲染 + 字体自检")
@@ -892,6 +1081,13 @@ def main(argv=None) -> int:
     elif raw[0].startswith("-") and raw[0] not in ("-h", "--help"):
         raw = ["status"] + raw
     args = parser.parse_args(raw)
+    _bind_saved(getattr(args, "run", None))
+    if getattr(args, "run", None) and not args.dry_run:
+        # 显式 --run 把以后的命令也固定到这个目录
+        src = _recorded_source()
+        _write_ptr(_WORK["slug"], _WORK["root"], src or Path(_WORK["root"]))
+    if getattr(args, "cmd", "") in ("build", "check") and not args.slides:
+        args.slides = ART_SLIDES
     # 自动带 --source：分析表在就带上，省掉"忘了写 --source 导致覆盖度不查"这个坑
     if getattr(args, "cmd", "") in ("build", "check") and not args.source:
         if (REPO / ART_ANALYSIS).exists():

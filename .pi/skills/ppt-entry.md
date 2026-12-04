@@ -66,15 +66,17 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 
 **成败看末行 `RESULT` 的 `ok` 和 `errors[].code`，不看退出码。** 校验拦截、上游过期是检查在工作，不是命令坏了。`ok=false` 就按 `hint` 做下一步。**不要为了读懂报错去翻 `cli.py` / `engine/` 源码。**
 
-分析表补完之后若被判过期：跑 `outline`，**不要重跑 `analyze`**（重跑会按源文件重切骨架，冲掉已经补上的结论和缺口）。源文件本身变了才重跑 `analyze`。
+每次 `analyze` 换一份源文件，产物改写到新的 `.pi/work/runs/<名称>/`。`status` 第一行是当前任务。上一份留在原目录，不要去收拾它的过期状态。写页、改分析表都用 `RESULT` 里的 `work` 路径。
+
+源文件没变时再跑 `analyze` 不会重切骨架。源文件变了才会重切，并按「章节 + 模块」保留已经写上的结论和缺口。分析表只是补过内容时，跑 `outline`，不要跑 `analyze`。
 
 ```bash
 python .pi/cli.py analyze <源文件.docx|.md> --title "主题"
-# 补 .pi/work/analysis.md 的「核心结论 / 缺口」两列（在现文件上小步 edit）
+# 补当前任务目录里 analysis.md 的「核心结论 / 缺口」两列（在现文件上小步 edit）
 python .pi/cli.py outline --title "主题" --brief seminar
 # 慢档：把大纲给用户过目，通过后再往下
 python .pi/cli.py budget
-# 写 .pi/work/slides/NN-batch.json（一个文件 5-8 页）
+# 写当前任务目录里 slides/NN-batch.json（一个文件 5-8 页）
 python .pi/cli.py build -o .pi/out/主题.pptx \
     --brief seminar --style style-harness --speed slow
 ```
@@ -102,7 +104,7 @@ python .pi/cli.py build -o .pi/out/主题.pptx \
 python .pi/cli.py budget
 ```
 
-写 `.pi/work/slides/NN-batch.json`，内容是**页数组**，一个文件 5–8 页（约 12–20KB）。模型开始截断就降到 3–4 页。一个文件只装一页也能渲染，但 40 页就会变成 40 次往返。
+写当前任务目录里的 `slides/NN-batch.json`（路径见 `RESULT` 的 `work`），内容是**页数组**，一个文件 5–8 页（约 12–20KB）。模型开始截断就降到 3–4 页。一个文件只装一页也能渲染，但 40 页就会变成 40 次往返。
 
 - 写每一批前只读预算里这几页：先定条目数再写，定完别改；各字段写到预算目标的 **80～90%**，不低于密度下限。字数上限以预算和校验报错为准，不要背技能里的数字。
 - 素材只从 `analysis.md` 取。写页时不要重读原文；缺了某一节再回去查那一节。
@@ -113,9 +115,9 @@ python .pi/cli.py budget
 
 `build` = 合并 + 质检 + 渲染 + 字体自检。`--source` 不用写，`analysis.md` 在就自动带上。丢了的数字和模块必须加页补回。
 
-改完页想先看红线：`python .pi/cli.py check`。报告在 stdout，不要再落 `qc_report.txt`。`--only 3,7` 只用于看版式，交稿必须整份渲染。
+改完页想先看红线：`python .pi/cli.py check`。它只列出有问题的页（文件、第几项、字段）。只改那一个 batch，不要把完整报告再读进上下文。`--full-report` 才打印全文。不要另存 `qc_report.txt`。`--only 3,7` 只用于看版式，交稿必须整份渲染。
 
-回炉按报告里的文件和字段，**把点名的问题一次改完**再重跑。优先重写那一个 `NN-batch.json`；只改一句话才用 edit。慢档最多 3 轮，快档最多 1 轮且只改 error。
+回炉按 `issues` 里点名的文件和字段，**一次改完**再重跑。慢档最多 3 轮，快档最多 1 轮且只改 error。
 
 ## 改 JSON 的纪律
 
@@ -134,5 +136,5 @@ python .pi/cli.py budget
 ## 边界
 
 - 出图只走 `.pi/cli.py`。不要手写 python-pptx / OOXML / HTML→pptx。
-- 不要改 `.pi/work/state.json`。要硬闯用 `--force`，`RESULT` 里会留下 `forced: true`。
+- 不要改任务目录里的 `state.json`。要硬闯用 `--force`，`RESULT` 里会留下 `forced: true`。
 - 旧路径 `src/ppt/`、`.pi/renderer/`、`python -m engine.…` 已删除。模块调试用 `python .pi/cli.py run engine.<模块>`。

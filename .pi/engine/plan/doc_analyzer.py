@@ -449,8 +449,8 @@ _ANALYSIS_HEAD = """# 输入分析
 > 编辑时用 `read` 复制目标行的原文做 `oldText`，**不要手拼**——模块名里的链接
 > 可能被截成 `…`（U+2026），全角标点也多，少一个字符整批 edit 就会原子回滚。
 >
-> 改完直接重跑（**不带** `--emit-analysis`）：
-> `python .pi/cli.py run engine.plan.plan .pi/work/analysis.md -o .pi/work/outline.json --title "..." --brief seminar`
+> 改完跑 `python .pi/cli.py outline --title "..." --brief seminar`。
+> 源文件没变时不要再跑 analyze。
 
 | 章节 | 模块 | 核心结论 | 论据 | 缺口 |
 |---|---|---|---|---|

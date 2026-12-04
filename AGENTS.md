@@ -72,6 +72,8 @@ python .pi/cli.py check                    # 只质检不出文件
 python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine 模块
 ```
 
+换一份源文件再 `analyze`，产物进 `.pi/work/runs/<名称>/`，不和上一份共用目录。`status` 第一行是当前任务。
+
 **只有这一套命令口径。** 不再有 `python -m engine.x`（engine 在 `.pi` 下，裸敲找不到包）；
 要单独跑某个模块就 `cli.py run engine.<子包>.<模块>`。
 

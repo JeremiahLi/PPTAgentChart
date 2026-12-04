@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 
 from ..dsl import briefs
@@ -68,9 +69,9 @@ def main():
         print(f"骨架已写入: {args.emit_analysis}（{len(modules)} 个模块）")
         print(f"  已自动填: 章节 / 模块 / 论据 / 数字")
         print(f"  待你补:   核心结论（判断句）、缺口（没有就写 无）")
-        print(f"下一步: 改完 {args.emit_analysis} 后重跑（不带 --emit-analysis）")
-        print(f"  python .pi/cli.py run engine.plan.plan {args.emit_analysis} -o {args.out} "
-              f"--title \"...\" --brief {args.brief}")
+        print(f"下一步: 补完 {args.emit_analysis} 的结论和缺口后，跑 "
+              f"python .pi/cli.py outline --title \"...\" --brief {args.brief}")
+        print("源文件没变时不要再跑 analyze。")
         return
 
     # 缓存检查
@@ -117,15 +118,9 @@ def main():
     print(f"  缓存键: {outline_result.source_hash}")
 
     # 提示下一步
-    print(f"\n下一步:")
-    print(f"  1. 审阅大纲: cat {args.out}（这是唯一要停下来让用户过目的环节）")
-    print(f"  2. 写逐页 JSON 到 .pi/work/slides/（一个文件 5-8 页，数组），一条命令出图:")
-    print(f"     python .pi/cli.py build .pi/work/slides -o .pi/out/result.pptx "
-          f"--brief {args.brief} --source .pi/work/analysis.md")
-    print(f"  3. 只想先看骨架（不写页）: python .pi/cli.py run engine.render.merge --from-outline {args.out} "
-          f"-o .pi/work/deck.json && python .pi/cli.py run engine.render.render .pi/work/deck.json "
-          f"-o .pi/out/skeleton.pptx --qc")
-    print(f"  4. 检查缓存: python .pi/cli.py run engine.plan.plan {args.input} -o {args.out} --check-cache")
+    slides = str(Path(args.out).with_name("slides")).replace("\\", "/")
+    print(f"\n下一步: 慢档先把这份大纲给用户看，然后 python .pi/cli.py budget，"
+          f"再写 {slides}/*.json。不要为了看结构再渲一版骨架。")
 
 
 if __name__ == "__main__":

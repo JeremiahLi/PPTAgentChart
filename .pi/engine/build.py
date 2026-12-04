@@ -104,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="关掉慢档自动带上的备注建议（快档本来就不加）")
     ap.add_argument("--chart-mode", choices=["mpl", "native"], default="native")
     ap.add_argument("--check", action="store_true", help="只质检，不渲染")
+    ap.add_argument("--issues-only", action="store_true",
+                    help="只打印有问题的页（文件、第几项、字段），不打印完整报告")
     ap.add_argument("--only", default=None, help="只渲染指定页，如 3,7（仅供看版式）")
     ap.add_argument("--keep-deck", action="store_true",
                     help="把合并结果写成 .pi/work/deck.json")
@@ -139,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     zero_required = bool(spec.get("requireZeroWarnings"))
 
     if args.keep_deck:
-        merge.write_deck(deck, ".pi/work/deck.json")
+        work = os.environ.get("PPT_WORK", ".pi/work")
+        merge.write_deck(deck, f"{work}/deck.json")
 
     # 备注建议：慢档自动开（`--no-notes` 关掉），快档不加（要就手动 `--notes`）
     if args.notes or (spec.get("notes") and args.source and not args.no_notes):
@@ -153,20 +156,31 @@ def main(argv: list[str] | None = None) -> int:
     report = qc.check(deck, source_path=args.source, speed=args.speed)
     n_err, n_warn = len(report["errors"]), len(report["warnings"])
     print(f"质检: error={n_err} warning={n_warn}")
+    issues = None
     if n_err or n_warn:
-        print(render._dump_report(report))
+        if args.issues_only:
+            from .qc.issues import compact_issues, format_issues
+            _, _, origin, _ = merge.collect_slides(args.slides_dir)
+            issues = compact_issues(report, origin)
+            print(format_issues(issues))
+        else:
+            print(render._dump_report(report))
     if n_err:
         print(f"质检未通过（{n_err} 个 error），已阻止渲染。修正后重跑即可。",
               file=sys.stderr)
-        _print_result(False, reason="qc_error", errors=report["errors"], out=None)
+        if args.issues_only:
+            _print_result(False, reason="qc_error", issues=issues, out=None)
+        else:
+            _print_result(False, reason="qc_error", errors=report["errors"], out=None)
         return 0
     if args.check:
         print(f"仅质检（未渲染）。耗时 {time.perf_counter() - t0:.1f}s")
         if zero_required and n_warn:
             print(_ZERO_WARN_HINT.format(n=n_warn), file=sys.stderr)
-            _print_result(False, reason="warnings_not_zero", warnings=n_warn, out=None)
+            _print_result(False, reason="warnings_not_zero", warnings=n_warn,
+                          issues=issues, out=None)
             return 0
-        _print_result(True, out=None, checked_only=True, warnings=n_warn)
+        _print_result(True, out=None, checked_only=True, warnings=n_warn, issues=issues)
         return 0
 
     # ③ 渲染（--only 走"只看这几页"的临时视图，不写回 deck）

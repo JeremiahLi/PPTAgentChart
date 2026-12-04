@@ -95,7 +95,25 @@ def codes(res: dict | None) -> list[str]:
     return [e.get("code", "") for e in (res or {}).get("errors", [])]
 
 
+def work_dir(root: Path) -> Path:
+    ptr = json.loads((root / ".pi" / "work" / "current.json").read_text(encoding="utf-8"))
+    return root / ptr["root"]
+
+
 def main() -> int:
+    sys.path.insert(0, str(HERE.parent.parent))
+    from engine.qc.issues import compact_issues
+    origin = ["01-batch.json 第 1 项", "01-batch.json 第 2 项", "02.json"]
+    items = compact_issues({
+        "errors": [{"slide": 2, "type": "statement", "field": "summary",
+                    "message": "字" * 200}],
+        "warnings": [{"slide": "-", "type": "deck", "field": "brief", "message": "缺来源"}],
+    }, origin)
+    check("issues 定位到 batch 第几项",
+          items[0]["file"] == "01-batch.json" and items[0]["item"] == 2, str(items[0]))
+    check("issues 截断长说明", len(items[0]["message"]) <= 161, items[0]["message"])
+    check("deck 级问题不编造文件名", items[1]["file"] is None, str(items[1]))
+
     if not ENTRY.exists():
         print(f"找不到 {ENTRY}")
         return 1
@@ -135,9 +153,10 @@ def main() -> int:
                             ("budget", ())):
             code, out, res = run(root, stage, *args)
             check(f"{stage} ok", res is not None and res.get("ok") is True, out)
-        check("analyze 产物存在", (root / ".pi/work/analysis.md").exists())
-        check("outline 产物存在", (root / ".pi/work/outline.json").exists())
-        check("budget 产物存在", (root / ".pi/work/budgets.md").exists())
+        wd = work_dir(root)
+        check("analyze 产物存在", (wd / "analysis.md").exists(), str(wd))
+        check("outline 产物存在", (wd / "outline.json").exists())
+        check("budget 产物存在", (wd / "budgets.md").exists())
 
         print("再跳 build")
         code, out, res = run(root, "build")
@@ -146,8 +165,8 @@ def main() -> int:
         check("指向上一步（写 slides）", "逐页" in out or "slides" in out, out)
 
         print("写页后出图")
-        (root / ".pi/work" / "slides").mkdir(exist_ok=True)
-        (root / ".pi/work" / "slides" / "01.json").write_text(
+        (wd / "slides").mkdir(exist_ok=True)
+        (wd / "slides" / "01.json").write_text(
             '[{"slide_type": "cover", "title": "测试"}]', encoding="utf-8")
         code, out, res = run(root, "build", "-o", ".pi/out/x.pptx")
         check("build ok", res is not None and res.get("ok") is True, out)
@@ -184,7 +203,7 @@ def main() -> int:
         print("人工补写分析表不算过期")
         code, out, res = run(root, "analyze", "src.md")  # 先把上面造的过期收回来
         check("重跑 analyze 复位", (res or {}).get("ok") is True, out)
-        art = root / ".pi" / "work" / "analysis.md"
+        art = work_dir(root) / "analysis.md"
         art.write_text(art.read_text(encoding="utf-8") +
                        "| 四、自建扩展 | 手工补的结论 | 手工补的论据 | 无 |\n",
                        encoding="utf-8")
@@ -206,6 +225,31 @@ def main() -> int:
               str(states_of(res)))
         code, out, res = run(root, "outline", "--title", "T")
         check("源文件变了 outline 被拦", "E_STAGE_STALE" in codes(res), str(codes(res)))
+
+        print("补过分析表之后不要退回 analyze")
+        code, out, res = run(root, "analyze", "src.md")
+        check("源文件变了之后 analyze 能复位", (res or {}).get("ok") is True, out)
+        code, out, res = run(root, "outline", "--title", "T")
+        check("复位后 outline 通过", (res or {}).get("ok") is True, out)
+        art = work_dir(root) / "analysis.md"
+        art.write_text(art.read_text(encoding="utf-8") +
+                       "| 章 | 模块 | 已补结论 | 论据 | 无 |\n", encoding="utf-8")
+        code, out, res = run(root, "build", "-o", ".pi/out/x.pptx")
+        check("改分析表后点名不要重跑 analyze",
+              "E_STAGE_STALE" in codes(res) and "不要退回去重跑 analyze" in out, out)
+        code, out, res = run(root, "analyze", "src.md")
+        check("同文件再 analyze 不重切", (res or {}).get("kept") is True, out)
+        check("手改的结论还在", "已补结论" in art.read_text(encoding="utf-8"))
+
+        print("换源文件另开任务目录")
+        old = work_dir(root)
+        (root / "other.md").write_text("# 另一份\n" + "另一份正文，用于另开任务目录。" * 3 + "\n",
+                                       encoding="utf-8")
+        code, out, res = run(root, "analyze", "other.md")
+        check("新文件 analyze ok", (res or {}).get("ok") is True, out)
+        new = work_dir(root)
+        check("任务目录换了", old != new, f"{old} -> {new}")
+        check("上一份分析表还在", (old / "analysis.md").exists())
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
