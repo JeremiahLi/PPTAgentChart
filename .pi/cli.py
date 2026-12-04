@@ -829,7 +829,7 @@ def cmd_outline(a) -> int:
 
     record("outline", {"analysis": ART_ANALYSIS}, [ART_OUTLINE], elapsed,
            {"title": a.title, "brief": a.brief})
-    print(f"✓ {ART_OUTLINE} 已就绪——慢档在这里停下来让用户过目一次，然后跑 budget")
+    print(f"✓ {ART_OUTLINE} 已就绪——快档直接跑 budget；慢档先把大纲给用户看一次")
     emit(True, "outline", artifacts=[ART_OUTLINE], warnings=warns,
          next={"stage": "budget", "cmd": next_cmd("budget")}, elapsed=round(elapsed, 2))
     return 0
@@ -871,8 +871,8 @@ def _slides_present(directory: str | None = None) -> bool:
 def _build_argv(a, *, out: str, check: bool) -> list[str]:
     """只传用户显式给的维度；没给就让 build.py 用它自己的默认值。
 
-    这里**不复制**默认值（研讨型 / 藏青 / 慢）——默认值只该有一处，
-    抄一份到壳里，两处迟早漂移。信封里的 args 记录的就是"实际传了什么"。
+    这里**不复制**默认值。生成时的默认档在 ppt-entry（快），本壳不传没写的参数。
+    build.py 自己在参数省略时按慢档处理，所以生成命令必须把 --speed fast 写上。
     """
     argv = [a.slides, "-o", out]
     for flag, val in (("--brief", a.brief), ("--style", a.style), ("--speed", a.speed),
@@ -909,7 +909,7 @@ def _run_build(a, *, check: bool) -> int:
 
     out = a.out or (".pi/out/_check.pptx" if check else ART_OUT)
     argv = _build_argv(a, out=out, check=check)
-    if check and not getattr(a, "full_report", False):
+    if not getattr(a, "full_report", False):
         argv.append("--issues-only")
     code, child, elapsed = run_child("build", argv,
                                      dry=a.dry_run, quiet=a.quiet)
@@ -1041,11 +1041,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--no-notes", action="store_true")
         p.add_argument("--no-font-check", action="store_true")
         p.add_argument("--keep-deck", action="store_true")
+        p.add_argument("--full-report", action="store_true",
+                       help="打印完整质检 JSON。默认只列有问题的页")
 
     p = sub.add_parser("check", parents=[common], help="只质检，不出文件")
     add_build_args(p)
-    p.add_argument("--full-report", action="store_true",
-                   help="打印完整质检 JSON。默认只列有问题的页")
     p.set_defaults(func=cmd_check)
 
     p = sub.add_parser("build", parents=[common], help="合并 + 质检 + 渲染 + 字体自检")

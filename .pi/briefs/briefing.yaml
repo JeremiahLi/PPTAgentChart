@@ -26,6 +26,7 @@ check:
     - 简介
     - 概述
 
+# 生成时默认用哪一档写在 ppt-entry。这里只定义两档行为，slow 写在前面不是默认档。
 speed:
   slow:
     reviewOutline: true

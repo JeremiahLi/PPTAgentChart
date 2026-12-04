@@ -20,8 +20,8 @@ check:
   chartTableRatio: 0.6             # 内容页里「表格 + 图表」页占比下限
   minDistinctChartTypes: 3         # 不同图型至少 3 种
 
-# 速度档。build.py 只消费 requireZeroWarnings，其余给 Agent 读。
-# 两档跑同一套 check。慢档不做骨架预览。
+# 速度档的行为。生成时默认用哪一档写在 ppt-entry，不写在这里。
+# build.py 只消费 requireZeroWarnings。两档跑同一套 check，都不做骨架预览。
 speed:
   slow:
     reviewOutline: true

@@ -119,8 +119,8 @@ def main():
 
     # 提示下一步
     slides = str(Path(args.out).with_name("slides")).replace("\\", "/")
-    print(f"\n下一步: 慢档先把这份大纲给用户看，然后 python .pi/cli.py budget，"
-          f"再写 {slides}/*.json。不要为了看结构再渲一版骨架。")
+    print(f"\n下一步: 快档直接 python .pi/cli.py budget，再写 {slides}/*.json。"
+          f"慢档才先把大纲给用户看。不要为了看结构再渲一版骨架。")
 
 
 if __name__ == "__main__":

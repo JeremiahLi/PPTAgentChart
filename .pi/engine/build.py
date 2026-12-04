@@ -14,8 +14,8 @@
   --style   PPT 风格：style-harness 经典藏青（默认）/ blue-business 深蓝商务 /
             bright 明亮宣讲 / forest 墨绿战略 / violet-tech 紫灰科技
             （每套风格已绑定一种卡片长相，一般不用再管 --card）
-  --speed   PPT 速度：slow 慢（默认：报告全量、要求 warning 归零）/ fast 快
-            （同类 warning 折成一条、直接出成品）
+  --speed   PPT 速度：省略此参数时本程序按 slow（报告全量、要求 warning 归零）。
+            生成时的默认档是 fast，命令里要写上 --speed fast（见 ppt-entry）。
 
   **两档速度跑的是同一套检查** —— 快档省的是回炉轮次与上下文长度，不是检查项。
   流程侧的差别（大纲给不给用户过目、回炉几轮）写在 ppt-entry 技能里。不做骨架预览。
@@ -94,9 +94,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="卡片长相，**覆盖** --style 的预设绑定："
                          + " / ".join(f"{k}={v}" for k, v in theme.CARD_LABELS.items()))
     ap.add_argument("--speed", choices=qc.SPEEDS, default=qc.DEFAULT_SPEED,
-                    help="PPT 速度（默认 %(default)s）：slow=慢（报告全量、要求 warning "
-                         "归零、大纲给用户过目）/ fast=快（同类 warning 折一条、直接出成品）。"
-                         "两档检查项完全一致，快档省的是回炉轮次")
+                    help="PPT 速度（省略时 %(default)s）：slow=慢（报告全量、要求 warning "
+                         "归零）/ fast=快（同类 warning 折一条）。生成命令按 ppt-entry "
+                         "显式传 fast。两档检查项一致")
     ap.add_argument("--source", default=None,
                     help="输入分析（.pi/work/analysis.md）：核对论据/模块有没有被丢掉")
     ap.add_argument("--notes", action="store_true", help="自动生成备注建议")
@@ -202,13 +202,17 @@ def main(argv: list[str] | None = None) -> int:
     if not only:
         stats_io.write_outputs([args.out])
 
-    # ④ 字体自检（同一进程内，省一次启动与一条命令）
+    # ④ 字体自检。--only 只看版式，跳过全文字体检查；交稿不带 --only，仍全检。
     font_bad = 0
-    if not args.no_font_check:
+    font_checked = not args.no_font_check and not only
+    if only:
+        print("字体: 跳过（--only 只看版式，交稿请整份渲染）")
+    elif font_checked:
         from .qc import fontcheck
         font_bad = len(fontcheck.audit(Path(args.out), verbose=False))
 
     elapsed = time.perf_counter() - t0
+    issue_extra = {"issues": issues} if issues else {}
     if font_bad:
         print(f"字体: FAIL，{font_bad} 处不符合「微软雅黑 + Times New Roman」，"
               f"跑 python .pi/cli.py run engine.qc.fontcheck {args.out} 看细节", file=sys.stderr)
@@ -217,18 +221,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.quiet:
         print(f"OK: {args.out}（{len(target.slides)} 页{appearance}）")
     else:
-        print(f"字体: PASS")
+        if font_checked:
+            print("字体: PASS")
         print(f"OK: {args.out}（{len(target.slides)} 页{direction}{appearance}，"
               f"{size_kb:.0f} KB，{elapsed:.1f}s）")
     # 慢档要求 warning 归零：文件照常落盘（不然没法看效果），但 RESULT 里标
-    # ok=false——"质检过了 80% 就交稿"是最常见的偷懒方式，必须让它显形。
+    # ok=false。"质检过了 80% 就交稿"是最常见的偷懒方式，必须让它显形。
     # --only 只看版式，不算交稿，不参与归零要求。
     if zero_required and n_warn and not only:
         print(_ZERO_WARN_HINT.format(n=n_warn), file=sys.stderr)
-        _print_result(False, reason="warnings_not_zero", warnings=n_warn, out=args.out)
+        _print_result(False, reason="warnings_not_zero", warnings=n_warn,
+                      out=args.out, **issue_extra)
         return 0
     _print_result(True, out=args.out, slides=len(target.slides),
-                  warnings=n_warn, seconds=round(elapsed, 1))
+                  warnings=n_warn, seconds=round(elapsed, 1), **issue_extra)
     return 0
 
 
