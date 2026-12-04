@@ -65,9 +65,15 @@ def _parse_only(raw: str | None, total: int) -> list[int] | None:
 # 文件照常落盘，但交稿前必须处理到 0。
 _ZERO_WARN_HINT = (
     "未归零: 慢档要求 warning 归零，当前 {n} 条待处理 —— "
-    "逐条修掉（确认是误报的就在交付说明里写明理由），重跑到 0 再交稿；"
-    "赶时间可加 --speed fast 直接出成品（检查项一样，只是不再要求归零）。"
+    "按 issues 里的 file/item/field 一次改完，最多 {rounds} 轮，不要一页一页来回；"
+    "确认是误报的就在交付说明里写明理由，重跑到 0 再交稿。"
+    "用户赶时间时把命令里的 --speed fast 留着（检查项一样，只是不再要求归零）。"
 )
+
+
+def _fast_left(n: int, rounds: int) -> str:
+    return (f"快档不要求这 {n} 条 warning 归零，不要为了清掉它们再开一轮。"
+            f"最多 {rounds} 轮，只改 error。")
 
 
 def _print_result(ok: bool, **extra) -> None:
@@ -168,6 +174,9 @@ def main(argv: list[str] | None = None) -> int:
     if n_err:
         print(f"质检未通过（{n_err} 个 error），已阻止渲染。修正后重跑即可。",
               file=sys.stderr)
+        if not zero_required:
+            print(f"快档最多 {spec['maxRefineRounds']} 轮，只改 error。",
+                  file=sys.stderr)
         if args.issues_only:
             _print_result(False, reason="qc_error", issues=issues, out=None)
         else:
@@ -176,11 +185,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         print(f"仅质检（未渲染）。耗时 {time.perf_counter() - t0:.1f}s")
         if zero_required and n_warn:
-            print(_ZERO_WARN_HINT.format(n=n_warn), file=sys.stderr)
+            print(_ZERO_WARN_HINT.format(n=n_warn, rounds=spec["maxRefineRounds"]),
+                  file=sys.stderr)
             _print_result(False, reason="warnings_not_zero", warnings=n_warn,
-                          issues=issues, out=None)
+                          issues=issues, out=None,
+                          refine_rounds=spec["maxRefineRounds"])
             return 0
-        _print_result(True, out=None, checked_only=True, warnings=n_warn, issues=issues)
+        fast_left = ""
+        if not zero_required and n_warn:
+            fast_left = _fast_left(n_warn, spec["maxRefineRounds"])
+            print(fast_left)
+        _print_result(True, out=None, checked_only=True, warnings=n_warn, issues=issues,
+                      **({"hint": fast_left} if fast_left else {}))
         return 0
 
     # ③ 渲染（--only 走"只看这几页"的临时视图，不写回 deck）
@@ -229,12 +245,20 @@ def main(argv: list[str] | None = None) -> int:
     # ok=false。"质检过了 80% 就交稿"是最常见的偷懒方式，必须让它显形。
     # --only 只看版式，不算交稿，不参与归零要求。
     if zero_required and n_warn and not only:
-        print(_ZERO_WARN_HINT.format(n=n_warn), file=sys.stderr)
+        print(_ZERO_WARN_HINT.format(n=n_warn, rounds=spec["maxRefineRounds"]),
+              file=sys.stderr)
         _print_result(False, reason="warnings_not_zero", warnings=n_warn,
-                      out=args.out, **issue_extra)
+                      out=args.out, refine_rounds=spec["maxRefineRounds"],
+                      **issue_extra)
         return 0
+    fast_left = ""
+    if not zero_required and n_warn and not only:
+        fast_left = _fast_left(n_warn, spec["maxRefineRounds"])
+        print(fast_left)
     _print_result(True, out=args.out, slides=len(target.slides),
-                  warnings=n_warn, seconds=round(elapsed, 1), **issue_extra)
+                  warnings=n_warn, seconds=round(elapsed, 1),
+                  **({"hint": fast_left} if fast_left else {}),
+                  **issue_extra)
     return 0
 
 

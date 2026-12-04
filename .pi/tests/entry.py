@@ -114,6 +114,11 @@ def main() -> int:
     check("issues 截断长说明", len(items[0]["message"]) <= 161, items[0]["message"])
     check("deck 级问题不编造文件名", items[1]["file"] is None, str(items[1]))
 
+    import cli as ppt_cli
+    build_cmd = ppt_cli.next_cmd("build")
+    check("下一步 build 带上 --speed fast", "--speed fast" in build_cmd, build_cmd)
+    check("下一步 build 不写旧分析表路径", "analysis.md" not in build_cmd, build_cmd)
+
     if not ENTRY.exists():
         print(f"找不到 {ENTRY}")
         return 1

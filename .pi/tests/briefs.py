@@ -283,6 +283,25 @@ def main() -> int:
     _check("超页数：仍不许靠删内容达标",
            any("不许删内容" in m or "删掉" in m for m in _messages(r_ask, "brief")),
            str(_messages(r_ask, "brief")))
+    r_ask_fast = qc.check(validate_dict(_deck("seminar", 51, "table")), speed="fast")
+    fast_msgs = _messages(r_ask_fast, "brief")
+    _check("快档超页数不要求打断用户",
+           any("不打断" in m for m in fast_msgs) and not any("大纲评审" in m for m in fast_msgs),
+           str(fast_msgs))
+    _check("快档研讨型超页数仍不许删内容",
+           any("不许删内容" in m for m in fast_msgs), str(fast_msgs))
+    brief_slow = _messages(qc.check(validate_dict(_deck("briefing", 31, "statement"))), "brief")
+    _check("汇报型超页数并进大纲评审",
+           any("大纲评审" in m for m in brief_slow), str(brief_slow))
+    _check("汇报型超页数不写不许删内容",
+           brief_slow and all("不许删内容" not in m for m in brief_slow), str(brief_slow))
+    _check("汇报型超页数允许抽象",
+           any("可以抽象" in m for m in brief_slow), str(brief_slow))
+    brief_fast = _messages(
+        qc.check(validate_dict(_deck("briefing", 31, "statement")), speed="fast"), "brief")
+    _check("快档汇报型超页数不打断",
+           any("不打断" in m for m in brief_fast) and not any("大纲评审" in m for m in brief_fast),
+           str(brief_fast))
 
     print()
     if _failures:

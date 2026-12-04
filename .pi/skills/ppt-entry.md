@@ -61,7 +61,7 @@ description: 把文档/思路做成演示文稿 —— 先定写作方向（研�
 
 ## 流程
 
-不确定做到哪了：`python .pi/cli.py`（不带参数）。下一步以它打印的命令为准。
+不确定做到哪了：`python .pi/cli.py`（不带参数）。下一步以它打印的命令为准。打印出来的 build 命令带 `--speed fast`。用户要慢档时，只把 fast 改成 slow。
 
 **成败看末行 `RESULT` 的 `ok` 和 `errors[].code`，不看退出码。** 校验拦截、上游过期是检查在工作，不是命令坏了。`ok=false` 就按 `hint` 做下一步。**不要为了读懂报错去翻 `cli.py` / `engine/` 源码。**
 

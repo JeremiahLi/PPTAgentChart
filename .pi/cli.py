@@ -6,7 +6,7 @@
     python .pi/cli.py outline --title "主题"    # 分析表 → 结构化大纲
     python .pi/cli.py budget                   # 大纲 → 逐页字数预算表
     python .pi/cli.py check                    # 只质检，不出文件
-    python .pi/cli.py build -o .pi/out/x.pptx  # 合并 + 质检 + 渲染 + 字体自检
+    python .pi/cli.py build -o .pi/out/x.pptx --speed fast  # 合并 + 质检 + 渲染 + 字体自检
     python .pi/cli.py run engine.qc.fontcheck .pi/out/x.pptx   # 直通任意 engine 模块
 
 入口本身住在 `.pi/` 下（代码整包在 `.pi/engine/`，仓库根只留 AGENTS.md +
@@ -484,7 +484,7 @@ def next_cmd(key: str) -> str:
         "outline": "python .pi/cli.py outline --title \"主题\"",
         "budget": "python .pi/cli.py budget",
         "slides": f"写 {ART_SLIDES}/*.json（一个文件 5-8 页，数组）",
-        "build": "python .pi/cli.py build -o .pi/out/<主题>.pptx",
+        "build": "python .pi/cli.py build -o .pi/out/<主题>.pptx --speed fast",
     }.get(key, f"python .pi/cli.py {key}")
 
 
@@ -925,8 +925,10 @@ def _run_build(a, *, check: bool) -> int:
         if reason == "warnings_not_zero":
             # 这里的 warnings 字段是入口层的上游告警；deck 自己的问题在 issues 里。
             n = child.get("warnings")
+            rounds = child.get("refine_rounds")
+            cap = f"最多 {rounds} 轮。" if rounds else ""
             hint = (f"deck 还有 {n} 条 warning 未归零。按 RESULT.issues 的 file/item/field "
-                    "改那一个 batch，不要重读整份报告，也不要重跑 analyze。")
+                    f"一次改完，{cap}不要重读整份报告，也不要重跑 analyze。")
         return fail(stage, _map_reason(reason),
                     f"未通过：{reason}", hint=hint,
                     warnings=warns, details=child.get("errors"),

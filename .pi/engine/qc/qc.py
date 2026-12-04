@@ -27,9 +27,9 @@ from ..dsl.ppt_dsl import (ChartSlide, CompareSlide, EndSlide, FigureSlide,
                      TableSlide, TimelineSlide)
 
 
-# 速度档（只对用户暴露两档，默认慢档）：
-#   slow 慢 = 报告全量列出 + 要求 warning 归零（build.py 退出码 3）+ 大纲给用户过目；
-#   fast 快 = 同类 warning 折成一条、不再要求归零，直接出成品。
+# 速度档（只对用户暴露两档。本函数省略 speed 时按 slow，生成命令要显式传 fast）：
+#   slow 慢 = 报告全量列出。warning 归零由 build.py 看 RESULT，退出码仍是 0。
+#   fast 快 = 同类 warning 折成一条、不再要求归零，直接出成品。超页数不要求打断用户。
 # **两档跑的是同一套检查**：快档省的是回炉轮次与上下文长度，不是检查项 ——
 # 少查一项就会漏掉密度与几何问题，那才是"排版异常"的真正来源。
 SPEEDS = ("slow", "fast")
@@ -632,7 +632,26 @@ def _check_icons(slide_no, s, warnings):
             f"或 .pi/assets/icons/aliases.json 里已登记的中文别名"))
 
 
-def _brief_checks(deck, errors, warnings, source_path: str | None = None):
+def _ask_above_message(label: str, ask: int, n: int, speed: str, brief_name: str) -> str:
+    """超提醒线时告诉模型下一步。快档不打断；能不能删内容看方向，不看速度。"""
+    head = f"「{label}」超过提醒线 {ask} 页（当前 {n} 页）。"
+    if speed == "fast":
+        pace = "快档不打断，按资料量写完，出图后不要再问用户。"
+    elif brief_name == "briefing":
+        pace = ("慢档先问用户，把「只讲某几章、拆成多份、或转研讨型」并进大纲评审那一次问完，"
+                "出图后不再另开一轮问答。")
+    else:
+        pace = ("慢档先问用户，把「只讲某几章、拆成多份、或转汇报型」并进大纲评审那一次问完，"
+                "出图后不再另开一轮问答。")
+    if brief_name == "briefing":
+        keep = "可以总结、可以抽象，不要为了把页数压回去而砍掉主张。"
+    else:
+        keep = "无论怎么选，都不许删内容。"
+    return head + pace + keep
+
+
+def _brief_checks(deck, errors, warnings, source_path: str | None = None,
+                  speed: str = "slow"):
     """按 deck.brief 指定的写作方向查红线。
 
     只出 warning —— 这些是方向的取舍约定，不是几何错误，不该拦渲染。
@@ -665,17 +684,14 @@ def _brief_checks(deck, errors, warnings, source_path: str | None = None):
     ask = c.get("askAbove")
     if ask and n > ask:
         warnings.append(_item("-", "deck", "brief",
-                              f"「{label}」页数不该超过 {ask} 页（当前 {n} 页）："
-                              f"这类取舍**先问用户**（只讲某几章？拆成多份？还是转汇报型？），"
-                              f"但要并进**大纲评审那一次**问完 —— 慢档只在那里打断用户一次，"
-                              f"出图后不再另开一轮问答。**无论怎么选，都不许删内容**"))
+                              _ask_above_message(label, ask, n, speed, name)))
 
     # 输入覆盖度：研讨型要求"交稿前核对一遍输入有没有被丢"，那就不能让它变成可选项
     if c.get("requireSource") and not source_path:
         warnings.append(_item(
             "-", "deck", "source",
-            f"「{label}」要求交稿前核对**输入覆盖度**：请用 "
-            f"`--qc --source .pi/work/analysis.md` 重跑一次 —— "
+            f"「{label}」要求交稿前核对**输入覆盖度**：重跑 "
+            f"`python .pi/cli.py check`，当前任务的分析表在就会自动带上 —— "
             f"丢内容是最难被抓到的偷懒方式（版式装不下 → 删两页 → 页内检查全绿）"))
 
     # 图表密度：研讨型的「尽量每页都有图表表格」不能只写在规范里
@@ -738,7 +754,7 @@ def _brief_checks(deck, errors, warnings, source_path: str | None = None):
 # ---------------- 输入覆盖度：不许悄悄丢内容 ----------------
 # 研讨型的硬要求是"输入里的内容一条都不能少"，而**丢内容恰恰是最难被抓到的偷懒方式**：
 # 版面装不下 → 删掉两页 → --qc 全绿（其它检查都是"页内"的，看不出整块内容没进来）。
-# 这里拿**输入分析**（`.pi/work/analysis.md` 那种表）交叉核对两个最可量化的口径：
+# 这里拿当前任务的分析表（--source 传入的路径）交叉核对两个最可量化的口径：
 #   1. **数字口径**：带 %/单位、或 3 位以上的指标数字 —— 输入里有、deck 里找不到的，点名；
 #   2. **模块名**：表格里的模块名，它的 4-gram 在 deck 文本里一个都不出现的，点名。
 # 两者都是 warning：改写措辞、写成中文数字、模块合并表述都可能造成假阳性，
@@ -833,22 +849,30 @@ def _check_source_coverage(deck, source_path: str | None, errors, warnings) -> d
     with open(path, encoding="utf-8") as f:
         text = f.read()
     cov = check_source_coverage(deck, text)
+    briefing = getattr(deck, "brief", None) == "briefing"
     if cov["numbers_missing"]:
         head = "、".join(cov["numbers_missing"][:6])
+        if briefing:
+            tail = "可以改写表述；省略的数字在交付说明里写明。"
+        else:
+            tail = ("**每处要么落到页面上，要么确认已被别处覆盖**"
+                    "（可能写成了中文数字或改了表述）。**不许为了控页数把它们删掉**："
+                    "版面不够就加页/拆页。")
         warnings.append(_item(
             "-", "deck", "source",
             f"输入里有 {len(cov['numbers_missing'])} 处数字口径在 deck 里找不到"
-            f"（共 {cov['numbers']} 处，如：{head}）：数字是论据的核心 —— "
-            f"**每处要么落到页面上，要么确认已被别处覆盖**"
-            f"（可能写成了中文数字或改了表述）。**不许为了控页数把它们删掉**："
-            f"版面不够就加页/拆页。"))
+            f"（共 {cov['numbers']} 处，如：{head}）：数字是论据的核心 —— {tail}"))
     if cov["modules_missing"]:
         head = "、".join(cov["modules_missing"][:6])
+        if briefing:
+            tail = "汇报型可以不讲这些模块，交付时写明省略了哪些。"
+        else:
+            tail = (f"**这就是「丢内容」** —— 补一页 / 并进相邻页 / 换版式重排，"
+                    f"都不要删。回到 `{source_path}` 逐条核对后再交稿。")
         warnings.append(_item(
             "-", "deck", "source",
             f"输入分析里有 {len(cov['modules_missing'])} 个模块在 deck 里没有露面"
-            f"（如：{head}）：**这就是「丢内容」** —— 补一页 / 并进相邻页 / 换版式重排，"
-            f"都不要删。回到 `.pi/work/analysis.md` 逐条核对后再交稿。"))
+            f"（如：{head}）：{tail}"))
     # 页数 vs 内容量：一轮就能看出"是不是靠少讲几页换来的紧凑"
     _content = {"statement", "compare_3col", "numbered_cards", "layered_stack",
                 "flow", "hierarchy", "table", "chart", "panel_2col"}
@@ -960,7 +984,7 @@ def _slim_warnings(warnings: list[dict]) -> int:
             tail = "" if len(items) <= 12 else f" 等 {len(items) - 12} 页"
             first["message"] += (f"（快档每类只列 1 条，本类共 {len(items)} 条，"
                                  f"其余在第 {pages} 页{tail}；"
-                                 f"要逐条清零请不带 --speed fast 重跑）")
+                                 f"要看逐条列表请改用 --speed slow 重跑）")
         slimmed.append(first)
     warnings[:] = sorted(slimmed, key=lambda w: order[id(w)])
     return len(warnings)
@@ -969,7 +993,7 @@ def _slim_warnings(warnings: list[dict]) -> int:
 def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
     """质检。`speed` 只改**报告详略**，不改检查项：
 
-      - `slow`（默认）：全量列出，配合 `build.py` 退出码 3 要求 warning 归零；
+      - `slow`（本函数的默认）：全量列出。warning 是否必须归零由 build.py 决定，退出码恒 0；
       - `fast`        ：同类 warning 折成一条，报告短、可直接交付。
 
     **快档不许少查任何一项** —— 少查一项就漏掉密度/几何问题，那才是"排版异常"
@@ -1315,7 +1339,8 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
             # statement 的正文不再自动加粗，重点必须自己用 **...** 标出来
             _check_emphasis(i, "statement", "body", s.body, warnings, require_span=True)
 
-    _brief_checks(deck, errors, warnings, source_path)
+    speed_name = speed if speed in SPEEDS else "slow"
+    _brief_checks(deck, errors, warnings, source_path, speed_name)
     # 输入覆盖度：唯一能反向抓"整块内容没进 deck"的检查（--source 时启用）
     coverage = _check_source_coverage(deck, source_path, errors, warnings)
 
@@ -1366,7 +1391,7 @@ def check(deck, source_path: str | None = None, speed: str = "slow") -> dict:
     stats["report_chars_saved"] = (_fold_rule_tails(warnings)
                                    + _fold_rule_tails(errors))
     # ---- 速度档：只改报告详略，不改检查项（见 _slim_warnings）----
-    stats["speed"] = speed if speed in SPEEDS else "slow"
+    stats["speed"] = speed_name
     if stats["speed"] == "fast":
         stats["warnings_before_slim"] = len(warnings)
         _slim_warnings(warnings)
